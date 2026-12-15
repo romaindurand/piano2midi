@@ -7,6 +7,7 @@ export type Selection = { note: Note; x: number; y: number };
 type Handlers = {
 	begin: () => void;
 	select: (selection: Selection) => void;
+	refresh: () => void;
 	change: (note: Note, next: Note | null) => void;
 };
 
@@ -19,6 +20,30 @@ export function attachNoteGestures(
 	const controller = new AbortController();
 	const { signal } = controller;
 	let drag: { id: number; x: number; y: number; note: Note; edge?: Edge; draft?: Note } | undefined;
+
+	function insert(event: MouseEvent) {
+		if (event.button !== 0 || drag) return;
+		const rect = canvas.getBoundingClientRect();
+		const target = roll.insertion(event.clientX - rect.left, event.clientY - rect.top);
+		if (!target) return;
+		handlers.begin();
+		if (editor.add(target.pitch, target.start, target.nearest)) handlers.refresh();
+	}
+
+	// Touch browsers don't all synthesize dblclick. Only count completed
+	// taps on the background so a swipe or a note selection cannot add notes.
+	let tap: { x: number; y: number; time: number } | undefined;
+	function touchClick(event: MouseEvent) {
+		if (!(event instanceof PointerEvent) || event.pointerType !== 'touch' || hit(event)) {
+			tap = undefined;
+			return;
+		}
+		const { clientX: x, clientY: y, timeStamp: time } = event;
+		if (tap && time - tap.time < 350 && Math.hypot(x - tap.x, y - tap.y) < 14) {
+			tap = undefined;
+			insert(event);
+		} else tap = { x, y, time };
+	}
 
 	function hit(event: PointerEvent) {
 		const rect = canvas.getBoundingClientRect();
@@ -76,6 +101,8 @@ export function attachNoteGestures(
 		}
 	}
 
+	canvas.addEventListener('dblclick', insert, { signal });
+	canvas.addEventListener('click', touchClick, { signal });
 	canvas.addEventListener('pointerdown', down, { signal });
 	canvas.addEventListener('pointermove', move, { signal });
 	canvas.addEventListener('pointerup', release, { signal });

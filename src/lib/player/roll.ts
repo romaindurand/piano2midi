@@ -29,7 +29,7 @@ function keyboard(notes: Note[], width: number) {
 		const dark = black(pitch);
 		const w = whiteWidth * (dark ? 0.63 : 1);
 		const x = dark ? count * whiteWidth - w / 2 : count++ * whiteWidth;
-		return { pitch, dark, x, w };
+		return { pitch, dark, x, w, center: x + w / 2 };
 	});
 	return { first, keys, whiteWidth };
 }
@@ -50,15 +50,25 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	let preview: Note | undefined;
 	const visible: { note: Note; left: number; right: number; top: number; bottom: number }[] = [];
 
+	function keyAt(x: number) {
+		return layout.keys.reduce((a, b) => (Math.abs(a.center - x) <= Math.abs(b.center - x) ? a : b));
+	}
+
 	// Use the very rectangles drawn on this frame, in CSS pixels. The start
 	// of each note is the lower edge, nearest the keyboard.
 	function hit(x: number, y: number, touch: boolean) {
 		if (!editing || y < 0 || y >= line) return;
-		const contains = (pad: number) =>
+		const contains = (pad: number, pitch?: number) =>
 			visible.findLast(
-				(b) => x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad
+				(b) =>
+					(pitch === undefined || b.note.pitch === pitch) &&
+					x >= b.left - pad &&
+					x <= b.right + pad &&
+					y >= b.top - pad &&
+					y <= b.bottom + pad
 			);
-		const box = contains(0) ?? contains(touch ? 5 : 1);
+		// The extra touch target must not cover an adjacent empty black key.
+		const box = contains(0) ?? contains(touch ? 5 : 1, keyAt(x).pitch);
 		if (!box) return;
 		const start = Math.abs(y - box.bottom),
 			end = Math.abs(y - box.top);
@@ -66,6 +76,37 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		if (Math.min(start, end) <= (touch ? 12 : 7)) edge = start < end ? 'start' : 'end';
 		return { note: box.note, edge };
 	}
+	function insertion(x: number, y: number) {
+		if (
+			!editing ||
+			!pixelsPerSecond ||
+			x < 0 ||
+			x >= width ||
+			y < 0 ||
+			y >= line ||
+			hit(x, y, false)
+		)
+			return;
+		const { keys, first } = layout;
+		const key = keyAt(x);
+		const start = current + (line - y) / pixelsPerSecond;
+
+		// Squared distance from the pointer to each note's vertical segment.
+		// Work from the score, including notes outside the current viewport.
+		let nearest: Note | undefined;
+		let best = Infinity;
+		for (const note of notes) {
+			const dx = keys[note.pitch - first].center - x;
+			const dy = Math.max(note.start - start, 0, start - note.end) * pixelsPerSecond;
+			const distance = dx * dx + dy * dy;
+			if (distance < best) {
+				nearest = note;
+				best = distance;
+			}
+		}
+		return { pitch: key.pitch, start, nearest };
+	}
+
 	function box(
 		x: number,
 		y: number,
@@ -205,6 +246,11 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 			box(x, line - 2, w, 3, 1.5, 'white');
 		}
 	}
+	function layoutKeyboard() {
+		layout = keyboard(notes, width);
+		keyHeight = Math.round(Math.min(height * 0.32, Math.max(68, layout.whiteWidth * 5)));
+		line = height - keyHeight;
+	}
 	const observer = new ResizeObserver(([entry]) => {
 		width = entry.contentRect.width;
 		height = entry.contentRect.height;
@@ -212,19 +258,21 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		canvas.width = Math.round(width * ratio);
 		canvas.height = Math.round(height * ratio);
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-		layout = keyboard(notes, width);
-		keyHeight = Math.round(Math.min(height * 0.32, Math.max(68, layout.whiteWidth * 5)));
-		line = height - keyHeight;
+		layoutKeyboard();
 		draw(current);
 	});
 	observer.observe(canvas);
 	return {
 		draw,
 		hit,
+		insertion,
 		edit(enabled: boolean, note?: Note, draft?: Note) {
 			editing = enabled;
 			selected = note;
 			preview = draft;
+			// Redo may restore a pitch outside a newly narrowed mobile keyboard.
+			if (layout && !draft && notes.some((n) => !layout.keys[n.pitch - layout.first]))
+				layoutKeyboard();
 			cursor = 0;
 			draw(current);
 		},

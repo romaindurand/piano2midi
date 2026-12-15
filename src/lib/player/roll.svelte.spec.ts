@@ -61,3 +61,49 @@ it('targets the visible ends of a note in edit mode, including after scrolling a
 		canvas.remove();
 	}
 });
+
+it('projects an empty spot onto the keyboard and compares the full lengths of all notes', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:1040px;height:500px';
+	document.body.append(canvas);
+	const held = { pitch: 60, velocity: 52, start: 0, end: 3, release: 5 };
+	const short = { pitch: 67, velocity: 92, start: 2, end: 2.1, release: 2.1 };
+	const later = { pitch: 61, velocity: 73, start: 4.55, end: 5.1, release: 5.1 };
+	const roll = createRoll(canvas, [held, short, later]);
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		expect(roll.insertion(480, 240)).toBeUndefined();
+		roll.edit(true);
+		// At t=2 the held C is ten pixels away from the C# lane, while
+		// the G attack coincides in time but lies much farther to the right.
+		expect(roll.insertion(480, 240)).toEqual({ pitch: 61, start: 2, nearest: held });
+		expect(roll.insertion(470, 240)).toBeUndefined();
+		expect(roll.insertion(480, 421)).toBeUndefined();
+		roll.draw(2, 0.5);
+		expect(roll.insertion(490, 320)).toEqual({ pitch: 62, start: 2.5, nearest: held });
+		// The nearest note starts just above the viewport.
+		expect(roll.insertion(480, 8)).toEqual({ pitch: 61, start: 4.45, nearest: later });
+	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});
+
+it('includes a restored note outside the current mobile keyboard when calculating the next insertion', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:360px;height:420px';
+	document.body.append(canvas);
+	const notes = [{ pitch: 60, velocity: 80, start: 2, end: 2.2, release: 2.2 }];
+	const roll = createRoll(canvas, notes);
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		roll.edit(true);
+		const restored = { pitch: 23, velocity: 60, start: 1, end: 1.75, release: 1.75 };
+		notes.unshift(restored);
+		roll.edit(true);
+		expect(roll.insertion(1, 270)?.nearest).toBe(restored);
+	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});

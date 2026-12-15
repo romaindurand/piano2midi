@@ -119,7 +119,8 @@
 						selection = target;
 						velocity = target.note.velocity;
 					},
-					change
+					change,
+					refresh
 				})
 			: undefined;
 		const gestures = attachScrubber(canvas, scrollByPixels, () => {
@@ -579,7 +580,7 @@
 		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
 		<span class="hint">
 			{editing
-				? 'Tirez une extrémité pour ajuster la durée · Cliquez sur une note pour la modifier'
+				? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
 				: 'Glissez un fichier .mid ou .midi sur la page'}
 		</span>
 	</div>

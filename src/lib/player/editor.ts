@@ -2,7 +2,7 @@ import { writeMidi, type MidiEvent } from 'midi-file';
 import type { Note, Score } from './score';
 
 export type Edge = 'start' | 'end';
-type Change = { note: Note; before: Note; after: Note | null };
+type Change = { note: Note; before: Note | null; after: Note | null };
 
 function equal(a: Note | null, b: Note | null) {
 	return (
@@ -55,11 +55,52 @@ export class MidiEditor {
 		this.score.duration = notes.reduce((end, n) => Math.max(end, n.release), this.duration);
 	}
 
+	private commit(change: Change) {
+		this.undoStack.push(change);
+		this.redoStack = [];
+		this.apply(change.note, change.after);
+	}
+
 	change(note: Note, after: Note | null) {
 		if (equal(note, after) || !this.score.notes.includes(note)) return;
-		this.undoStack.push({ note, before: { ...note }, after });
-		this.redoStack = [];
-		this.apply(note, after);
+		this.commit({ note, before: { ...note }, after });
+	}
+
+	private release(channel: number, end: number) {
+		const pedal = this.score.pedals.find(
+			(p) => p.channel === channel && p.start <= end && end < p.end
+		);
+		return pedal?.end ?? end;
+	}
+
+	add(pitch: number, time: number, nearest?: Note) {
+		const { clock, sources, notes } = this.score;
+		// If all notes were deleted, use the first original piano track.
+		const source = nearest ? sources.get(nearest) : sources.values().next().value;
+		if (!source) return;
+		const { channel, track } = source;
+		const tick = Math.max(0, clock.tick(time));
+		const start = clock.seconds(tick);
+		const duration = nearest ? nearest.end - nearest.start : 0.5;
+		let endTick = Math.max(tick + 1, clock.tick(start + duration));
+		for (const other of notes) {
+			if (other.pitch !== pitch || sources.get(other)!.channel !== channel || other.end <= start)
+				continue;
+			if (other.start <= start) return;
+			endTick = Math.min(endTick, clock.tick(other.start));
+			break;
+		}
+		const end = clock.seconds(endTick);
+		const note = {
+			pitch,
+			start,
+			end,
+			velocity: nearest?.velocity ?? 80,
+			release: this.release(channel, end)
+		};
+		sources.set(note, { channel, track, order: sources.size });
+		this.commit({ note, before: null, after: { ...note } });
+		return note;
 	}
 
 	undo() {
@@ -77,18 +118,14 @@ export class MidiEditor {
 	}
 
 	resize(note: Note, edge: Edge, seconds: number): Note {
-		const { clock, sources, notes, pedals } = this.score;
-		const { channel } = sources.get(note)!.on;
+		const { clock, sources, notes } = this.score;
+		const { channel } = sources.get(note)!;
 		let min = edge === 'start' ? 0 : clock.tick(note.start) + 1;
 		let max = edge === 'start' ? clock.tick(note.end) - 1 : Infinity;
 		// MIDI note-off events identify a channel and pitch, not a particular
 		// voice. Don't cross the neighbouring strike of the same key.
 		for (const other of notes) {
-			if (
-				other === note ||
-				other.pitch !== note.pitch ||
-				sources.get(other)!.on.channel !== channel
-			)
+			if (other === note || other.pitch !== note.pitch || sources.get(other)!.channel !== channel)
 				continue;
 			if (edge === 'start' && other.end <= note.start) min = Math.max(min, clock.tick(other.end));
 			if (edge === 'end' && other.start >= note.end) max = Math.min(max, clock.tick(other.start));
@@ -97,8 +134,7 @@ export class MidiEditor {
 		if (tick === clock.tick(note[edge])) return note;
 		const time = clock.seconds(tick);
 		if (edge === 'start') return { ...note, start: time };
-		const pedal = pedals.find((p) => p.channel === channel && p.start <= time && time < p.end);
-		return { ...note, end: time, release: pedal?.end ?? time };
+		return { ...note, end: time, release: this.release(channel, time) };
 	}
 
 	exportMidi() {
@@ -106,14 +142,37 @@ export class MidiEditor {
 		if (!this.undoStack.length) return new Uint8Array(bytes);
 		const present = new Set(notes);
 		const events = new Map<MidiEvent, Note | null>();
-		for (const [note, { on, off }] of sources) {
+		const additions = data.tracks.map(() => ({
+			attacks: [] as MidiEvent[],
+			releases: [] as MidiEvent[]
+		}));
+		for (const [note, { on, off, channel, track }] of sources) {
 			const value = present.has(note) ? note : null;
-			events.set(on, value);
-			if (off) events.set(off, value);
+			if (on) {
+				events.set(on, value);
+				if (off) events.set(off, value);
+			} else if (value) {
+				additions[track].attacks.push({
+					type: 'noteOn',
+					channel,
+					noteNumber: note.pitch,
+					velocity: note.velocity,
+					deltaTime: clock.tick(note.start)
+				});
+				additions[track].releases.push({
+					type: 'noteOff',
+					channel,
+					noteNumber: note.pitch,
+					velocity: 0,
+					deltaTime: clock.tick(note.end)
+				});
+			}
 		}
 		// Preserve every other event at its absolute tick in its original track.
-		const tracks = data.tracks.map((track) => {
-			const updated: MidiEvent[] = [];
+		const tracks = data.tracks.map((track, index) => {
+			// Stable sorting puts added releases before existing attacks on the
+			// same tick, and added attacks after any existing releases.
+			const updated = additions[index].releases;
 			let tick = 0;
 			for (const event of track) {
 				tick += event.deltaTime;
@@ -134,6 +193,7 @@ export class MidiEditor {
 					updated.push({ ...event, deltaTime: note ? clock.tick(note.end) : tick });
 				}
 			}
+			for (const attack of additions[index].attacks) updated.push(attack);
 			updated.sort((a, b) => a.deltaTime - b.deltaTime);
 			updated.push({
 				type: 'endOfTrack',

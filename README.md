@@ -18,6 +18,7 @@ La vitesse de défilement à l’écran reste constante. À 50 %, chaque note et
 
 Activez le crayon **Édition** pour modifier un MIDI importé, une transcription ou l’exemple. La sélection d’une note met la lecture en pause.
 
+- Double-cliquez ou touchez deux fois un espace libre pour créer une note. Le point visé détermine sa touche et son début. Le lecteur calcule la distance entre ce point et chaque note du morceau sur toute sa durée. Il reprend la durée, la vélocité, la piste et le canal de la plus proche. La nouvelle note s’arrête au plus tard à la frappe suivante de la même touche sur ce canal. Si toutes les notes ont été supprimées, la durée par défaut est de 0,5 seconde et la vélocité de 80.
 - Tirez le bord inférieur d’une note pour déplacer son début, ou le bord supérieur pour déplacer sa fin. Les points sont calés sur les ticks du fichier MIDI.
 - Cliquez ou touchez la note, y compris à ses extrémités, pour régler sa vélocité (volume de 1 à 127) ou la supprimer. À la souris, le clic droit supprime aussi la note directement.
 - Utilisez **Ctrl+Z** pour annuler et **Ctrl+Y** pour rétablir, ou les deux flèches à côté du crayon.

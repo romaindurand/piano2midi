@@ -113,3 +113,69 @@ describe('MIDI editing', () => {
 		]);
 	});
 });
+
+describe('note insertion', () => {
+	it('inherits duration, velocity and MIDI routing, with independent undo and redo', () => {
+		const bytes = new Uint8Array(
+			writeMidi({
+				header: { format: 1, numTracks: 2, ticksPerBeat: 480 },
+				tracks: [
+					[
+						{ type: 'setTempo', microsecondsPerBeat: 1000000, deltaTime: 480 },
+						{ type: 'endOfTrack', deltaTime: 960 }
+					],
+					[
+						{ type: 'noteOn', channel: 3, noteNumber: 60, velocity: 72, deltaTime: 0 },
+						{ type: 'noteOff', channel: 3, noteNumber: 60, velocity: 0, deltaTime: 240 },
+						{ type: 'controller', controllerType: 64, value: 127, channel: 3, deltaTime: 240 },
+						{ type: 'controller', controllerType: 64, value: 0, channel: 3, deltaTime: 960 },
+						{ type: 'endOfTrack', deltaTime: 0 }
+					]
+				]
+			})
+		);
+		const editor = new MidiEditor(readScore(bytes));
+		const added = editor.add(61, 1, editor.score.notes[0])!;
+		expect(added).toEqual({ pitch: 61, start: 1, end: 1.25, release: 2.5, velocity: 72 });
+		expect(editor.status).toMatchObject({ dirty: true, count: 2 });
+		const output = editor.exportMidi();
+		expect(readScore(output).notes[1]).toEqual(added);
+		expect(parseMidi(output).tracks[1]).toContainEqual(
+			expect.objectContaining({ type: 'noteOn', noteNumber: 61, channel: 3, velocity: 72 })
+		);
+		editor.change(added, { ...added, velocity: 100 });
+		editor.undo();
+		editor.undo();
+		expect(editor.status).toMatchObject({ dirty: false, count: 1 });
+		expect(editor.exportMidi()).toEqual(bytes);
+		editor.redo();
+		expect(editor.exportMidi()).toEqual(output);
+		editor.redo();
+		expect(readScore(editor.exportMidi()).notes[1].velocity).toBe(100);
+		editor.change(added, null);
+		expect(editor.status.dirty).toBe(false);
+		expect(readScore(editor.exportMidi()).notes).toHaveLength(1);
+	});
+
+	it('preserves the next strike on the same key and writes its release first', () => {
+		const editor = repeatedNotes();
+		expect(editor.add(60, 0.3, editor.score.notes[0])).toBeUndefined();
+		const note = editor.add(60, 0.8, editor.score.notes[1])!;
+		expect(note.end).toBe(1);
+		const output = editor.exportMidi();
+		expect(
+			parseMidi(output)
+				.tracks[0].filter((e) => e.type === 'noteOn' || e.type === 'noteOff')
+				.map((e) => e.type)
+		).toEqual(['noteOn', 'noteOff', 'noteOn', 'noteOff', 'noteOn', 'noteOff']);
+		expect(readScore(output).notes).toEqual(editor.score.notes);
+	});
+
+	it('can rebuild an empty score after deleting every note', () => {
+		const editor = repeatedNotes();
+		for (const note of [...editor.score.notes]) editor.change(note, null);
+		const added = editor.add(63, 3);
+		expect(added).toMatchObject({ start: 3, end: 3.5, velocity: 80 });
+		expect(readScore(editor.exportMidi()).notes).toEqual([added]);
+	});
+});

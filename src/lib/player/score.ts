@@ -2,7 +2,13 @@ import { parseMidi, type MidiData, type MidiNoteOnEvent, type MidiEvent } from '
 import type { PerformanceEvent } from '../transcription/decode';
 
 export type Note = PerformanceEvent & { release: number };
-type Source = { on: MidiNoteOnEvent; off?: MidiEvent; order: number };
+type Source = {
+	track: number;
+	channel: number;
+	order: number;
+	on?: MidiNoteOnEvent;
+	off?: MidiEvent;
+};
 type Pedal = { channel: number; start: number; end: number };
 export type Score = {
 	notes: Note[];
@@ -30,11 +36,11 @@ export function readScore(bytes: Uint8Array): Score {
 
 	// A tempo event in one track changes the clock for every track.
 	const timeline = tracks
-		.flatMap((track) => {
+		.flatMap((track, trackIndex) => {
 			let tick = 0;
 			return track.map((event) => {
 				tick += event.deltaTime;
-				return { tick, event };
+				return { tick, event, trackIndex };
 			});
 		})
 		.sort((a, b) => a.tick - b.tick);
@@ -67,7 +73,7 @@ export function readScore(bytes: Uint8Array): Score {
 		sustained.delete(channel);
 	}
 
-	for (const { tick, event } of timeline) {
+	for (const { tick, event, trackIndex } of timeline) {
 		seconds = clock.seconds(tick);
 		if (event.type === 'setTempo' && event.microsecondsPerBeat > 0)
 			segments.push({ tick, seconds, step: perTick(event.microsecondsPerBeat) });
@@ -87,7 +93,12 @@ export function readScore(bytes: Uint8Array): Score {
 				release: seconds
 			};
 			notes.push(note);
-			sources.set(note, { on: event, order: sources.size });
+			sources.set(note, {
+				track: trackIndex,
+				channel: event.channel,
+				on: event,
+				order: sources.size
+			});
 			const queue = pressed.get(key) ?? [];
 			queue.push(note);
 			pressed.set(key, queue);
