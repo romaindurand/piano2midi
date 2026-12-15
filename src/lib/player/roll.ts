@@ -1,7 +1,14 @@
 import { time } from '../audio';
 import type { Edge } from './editor';
 import { boundary, initialDivider, isLeft, keyCenter, type Divider } from './hands';
-import { drawPedals, drawPedalKey, pedalModes, sustainSpans, type PedalMode } from './pedal';
+import {
+	drawPedals,
+	drawPedalKey,
+	pedalModes,
+	sustainSpans,
+	type PedalMode,
+	type PedalSpan
+} from './pedal';
 import type { Note, Score } from './score';
 import type { Spectrogram } from './spectrogram';
 
@@ -48,11 +55,13 @@ function keyboard(
 	return { first, keys, whiteWidth, origin, pianoWidth: width - whiteWidth * column, whites };
 }
 
+export type Editable = Note | PedalSpan;
+
 type RollOptions = {
 	getDivider?: () => Divider;
 	getSpectrogram?: () => Spectrogram | undefined;
 	splitting?: boolean;
-	pedals?: Score['pedals'];
+	getPedals?: () => Score['pedals'];
 	pedalMode?: PedalMode;
 };
 
@@ -63,7 +72,7 @@ export function createRoll(
 		getDivider = () => initialDivider,
 		getSpectrogram,
 		splitting = false,
-		pedals = [],
+		getPedals = () => [],
 		pedalMode = 'off'
 	}: RollOptions = {}
 ) {
@@ -74,7 +83,8 @@ export function createRoll(
 		keyHeight = 0;
 	let layout: ReturnType<typeof keyboard>;
 	let range: ReturnType<typeof keyboardRange>;
-	const spans = sustainSpans(pedals);
+	let pedals = getPedals();
+	let spans = sustainSpans(pedals);
 	let pedalProgress: number = pedalModes[pedalMode];
 	let pedalFrame = 0;
 	let current = 0;
@@ -83,10 +93,11 @@ export function createRoll(
 	let cursor = 0;
 	let editing = false;
 	let pressed: number | undefined;
-	let selected: Note | undefined;
-	let preview: Note | undefined;
+	let selected: Editable | undefined;
+	let preview: Editable | undefined;
 	let draftDivider: Divider | undefined;
-	const visible: { note: Note; left: number; right: number; top: number; bottom: number }[] = [];
+	const visible: { note: Editable; left: number; right: number; top: number; bottom: number }[] =
+		[];
 
 	function keyAt(x: number) {
 		return layout.keys.reduce((a, b) => (Math.abs(a.center - x) <= Math.abs(b.center - x) ? a : b));
@@ -133,18 +144,20 @@ export function createRoll(
 	// Use the very rectangles drawn on this frame, in CSS pixels. The start
 	// of each note is the lower edge, nearest the keyboard.
 	function hit(x: number, y: number, touch: boolean) {
-		if (splitting || y < 0 || y >= line || x < 0 || x >= layout.pianoWidth) return;
+		if (splitting || y < 0 || y >= line || x < 0 || x >= width) return;
+		const pedal = x >= layout.pianoWidth;
+		if (pedal && !editing) return;
 		const contains = (pad: number, pitch?: number) =>
 			visible.findLast(
 				(b) =>
-					(pitch === undefined || b.note.pitch === pitch) &&
+					('pitch' in b.note ? !pedal && (pitch === undefined || b.note.pitch === pitch) : pedal) &&
 					x >= b.left - pad &&
 					x <= b.right + pad &&
 					y >= b.top - pad &&
 					y <= b.bottom + pad
 			);
 		// The extra touch target must not cover an adjacent empty black key.
-		const box = contains(0) ?? contains(touch ? 5 : 1, keyAt(x).pitch);
+		const box = contains(0) ?? contains(touch ? 5 : 1, pedal ? undefined : keyAt(x).pitch);
 		if (!box) return;
 		const start = Math.abs(y - box.bottom),
 			end = Math.abs(y - box.top);
@@ -208,15 +221,16 @@ export function createRoll(
 			!editing ||
 			!pixelsPerSecond ||
 			x < 0 ||
-			x >= layout.pianoWidth ||
+			x >= width ||
 			y < 0 ||
 			y >= line ||
 			hit(x, y, false)
 		)
 			return;
 		const { keys, first } = layout;
-		const key = keyAt(x);
 		const start = current + (line - y) / pixelsPerSecond;
+		if (x >= layout.pianoWidth) return { start };
+		const key = keyAt(x);
 
 		// Squared distance from the pointer to each note's vertical segment.
 		// Work from the score, including notes outside the current viewport.
@@ -247,6 +261,33 @@ export function createRoll(
 		ctx.roundRect(x, y, w, h, r);
 		ctx.fill();
 	}
+	function register(
+		note: Editable,
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+		gripColor?: string
+	) {
+		const bottom = y + h;
+		visible.push({ note, left: x, right: x + w, top: y, bottom });
+		if (editing) {
+			if (note === selected) {
+				ctx.strokeStyle = '#fff';
+				ctx.lineWidth = 2;
+				ctx.beginPath();
+				ctx.roundRect(x - 1, y - 1, w + 2, h + 2, 4);
+				ctx.stroke();
+			}
+			if (h >= 12) {
+				const grip = Math.min(10, w * 0.65);
+				for (const edge of [y + 3, bottom - 4]) {
+					box(x + (w - grip) / 2, edge, grip, 1.5, 0.75, gripColor ?? '#15212999');
+				}
+			}
+		}
+	}
+
 	function draw(position: number, speed = rate) {
 		if (position < current) cursor = 0;
 		current = position;
@@ -265,6 +306,7 @@ export function createRoll(
 		ctx.rect(0, 0, width, line);
 		ctx.clip();
 		const spectrum = getSpectrogram?.()?.draw(ctx, position, scale, line, layout) ?? 0;
+		visible.length = 0;
 		const pedalDown =
 			pedalProgress > 0 &&
 			drawPedals(
@@ -275,7 +317,10 @@ export function createRoll(
 				line,
 				pianoWidth,
 				whiteWidth,
-				Math.max(0, pedalProgress - 1)
+				Math.max(0, pedalProgress - 1),
+				(span, y, h) => register(span, pianoWidth, y, width - pianoWidth, h),
+				selected,
+				preview
 			);
 		ctx.beginPath();
 		ctx.rect(0, 0, pianoWidth, line);
@@ -305,14 +350,14 @@ export function createRoll(
 			ctx.restore();
 		}
 
-		visible.length = 0;
 		const points = draftDivider ?? getDivider();
 		const active = new Map<number, string>();
 		if (pressed !== undefined) active.set(pressed, color(points, pressed, current));
 		for (let i = cursor; i < notes.length; i++) {
 			const note = notes[i];
 			if (note.start > position + ahead) break;
-			const { pitch, start, end, velocity } = note === selected && preview ? preview : note;
+			const { pitch, start, end, velocity } =
+				note === selected && preview && 'pitch' in preview ? preview : note;
 			if (end <= position) continue;
 			const key = keys[pitch - first];
 			const w = Math.max(3, key.w - 2);
@@ -337,22 +382,7 @@ export function createRoll(
 				ctx.globalAlpha = opacity + (0.9 - opacity) * spectrum;
 			}
 			box(x + 1, y + 1, w - 2, Math.min(3, h - 2), 1, '#ffffff65');
-			visible.push({ note, left: x, right: x + w, top: y, bottom });
-			if (editing) {
-				if (note === selected) {
-					ctx.strokeStyle = '#fff';
-					ctx.lineWidth = 2;
-					ctx.beginPath();
-					ctx.roundRect(x - 1, y - 1, w + 2, h + 2, 4);
-					ctx.stroke();
-				}
-				if (h >= 12) {
-					const grip = Math.min(10, w * 0.65);
-					for (const edge of [y + 3, bottom - 4]) {
-						box(x + (w - grip) / 2, edge, grip, 1.5, 0.75, spectrum > 0.5 ? tint : '#15212999');
-					}
-				}
-			}
+			register(note, x, y, w, h, spectrum > 0.5 ? tint : undefined);
 			if (w > 14 && h >= (editing ? 29 : 22)) {
 				ctx.font = 'bold 10px sans-serif';
 				ctx.fillStyle = spectrum > 0.5 ? '#ffffff' : '#0c191c';
@@ -445,16 +475,21 @@ export function createRoll(
 		};
 		animate(start);
 	}
-	const observer = new ResizeObserver(([entry]) => {
-		width = entry.contentRect.width;
-		height = entry.contentRect.height;
+	function resize(rect: DOMRectReadOnly) {
+		if (width === rect.width && height === rect.height) return;
+		width = rect.width;
+		height = rect.height;
 		const ratio = Math.min(3, window.devicePixelRatio || 1);
 		canvas.width = Math.round(width * ratio);
 		canvas.height = Math.round(height * ratio);
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 		layoutKeyboard();
 		draw(current);
-	});
+	}
+	// The same canvas is reattached when editing changes. Keep hit testing
+	// available immediately, before the next ResizeObserver notification.
+	resize(canvas.getBoundingClientRect());
+	const observer = new ResizeObserver(([entry]) => resize(entry.contentRect));
 	observer.observe(canvas);
 	return {
 		draw,
@@ -476,7 +511,12 @@ export function createRoll(
 			draw(current);
 		},
 		insertion,
-		edit(enabled: boolean, note?: Note, draft?: Note) {
+		edit(enabled: boolean, note?: Editable, draft?: Editable) {
+			const updated = getPedals();
+			if (updated !== pedals) {
+				pedals = updated;
+				spans = sustainSpans(updated);
+			}
 			editing = enabled;
 			selected = note;
 			preview = draft;

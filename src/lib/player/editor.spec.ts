@@ -179,3 +179,155 @@ describe('note insertion', () => {
 		expect(readScore(editor.exportMidi()).notes).toEqual([added]);
 	});
 });
+
+describe('sustain pedal editing', () => {
+	it('updates playback, undo, saved status and exports with and without hand separation', () => {
+		const editor = repeatedNotes();
+		const { score } = editor;
+		editor.addPedal(0.25);
+		const first = score.pedals[0];
+		expect(first).toEqual({ channel: 0, start: 0.25, end: 0.75 });
+		expect(score.notes[0].release).toBe(0.75);
+		expect(editor.status).toMatchObject({ dirty: true, count: 2, hasPedals: true });
+		editor.markSaved();
+		editor.changePedal(first, editor.resizePedal(first, 'end', 2));
+		expect(score.notes.map((n) => n.release)).toEqual([2, 2]);
+		expect(score.duration).toBe(2);
+		expect(readScore(editor.exportMidi()).notes).toEqual(score.notes);
+		editor.undo();
+		expect(editor.status.dirty).toBe(false);
+		expect(score.notes.map((n) => n.release)).toEqual([0.75, 1.75]);
+		editor.redo();
+		const held = score.pedals[0];
+		editor.changePedal(held, editor.resizePedal(held, 'start', 0.6));
+		expect(score.notes.map((n) => n.release)).toEqual([0.5, 2]);
+		editor.split({ time: 1, x: 1 });
+		const reopened = readScore(editor.exportMidi());
+		expect(reopened.pedals).toEqual(score.pedals);
+		expect(reopened.notes).toEqual(score.notes);
+		editor.changePedal(score.pedals[0], null);
+		expect(score.duration).toBe(1.75);
+		expect(readScore(editor.exportMidi()).pedals).toEqual([]);
+		editor.undo();
+		expect(score.notes[1].release).toBe(2);
+		editor.redo();
+		expect(score.notes[1].release).toBe(1.75);
+	});
+
+	it('inherits the nearest duration, clamps both edges and retains distinct adjoining presses', () => {
+		const editor = repeatedNotes();
+		editor.addPedal(0.1);
+		const first = editor.score.pedals[0];
+		editor.changePedal(first, editor.resizePedal(first, 'end', 0.8));
+		editor.addPedal(1.2);
+		editor.addPedal(0.9);
+		editor.addPedal(1);
+		const [a, b, c] = editor.score.pedals;
+		expect(editor.score.pedals).toHaveLength(3);
+		expect(c.end).toBeCloseTo(1.9);
+		expect(b.end).toBe(1.2);
+		expect(editor.resizePedal(b, 'start', -1).start).toBe(a.end);
+		expect(editor.resizePedal(b, 'end', 5).end).toBe(c.start);
+		expect(editor.resizePedal(b, 'start', 3).start).toBeCloseTo(1.199);
+		expect(editor.resizePedal(b, 'end', 0).end).toBeCloseTo(0.901);
+		expect(readScore(editor.exportMidi()).pedals).toEqual(editor.score.pedals);
+	});
+
+	it('edits a merged span across channels and preserves other controllers and tempo changes', () => {
+		const score = readScore(
+			new Uint8Array(
+				writeMidi({
+					header: { format: 1, numTracks: 3, ticksPerBeat: 500 },
+					tracks: [
+						[{ type: 'setTempo', microsecondsPerBeat: 1000000, deltaTime: 500 }],
+						...[1, 2].map((channel) => [
+							{
+								type: 'noteOn' as const,
+								channel,
+								noteNumber: 60 + channel,
+								velocity: 80,
+								deltaTime: 0
+							},
+							{
+								type: 'controller' as const,
+								channel,
+								controllerType: 64,
+								value: 100,
+								deltaTime: channel * 100
+							},
+							{ type: 'controller' as const, channel, controllerType: 67, value: 70, deltaTime: 0 },
+							{
+								type: 'noteOff' as const,
+								channel,
+								noteNumber: 60 + channel,
+								velocity: 0,
+								deltaTime: 500 - channel * 100
+							},
+							{
+								type: 'controller' as const,
+								channel,
+								controllerType: 64,
+								value: 0,
+								deltaTime: channel * 250
+							}
+						])
+					]
+				})
+			)
+		);
+		const editor = new MidiEditor(score);
+		const span = { start: 0.1, end: 1.5 };
+		editor.changePedal(span, editor.resizePedal(span, 'end', 1.25));
+		expect(score.notes.map((n) => n.release)).toEqual([1, 1.25]);
+		editor.changePedal({ start: 0.1, end: 1.25 }, null);
+		expect(score.notes.map((n) => n.release)).toEqual([0.5, 0.5]);
+		expect(readScore(editor.exportMidi()).pedals).toEqual([]);
+		editor.addPedal(0.5);
+		const reopened = readScore(editor.exportMidi());
+		expect(reopened.pedals).toEqual([
+			{ start: 0.5, end: 1, channel: 1 },
+			{ start: 0.5, end: 1, channel: 2 }
+		]);
+		expect(reopened.notes.map((n) => n.release)).toEqual([1, 1]);
+		expect(
+			reopened.data.tracks.flat().filter((e) => e.type === 'controller' && e.controllerType === 67)
+		).toHaveLength(2);
+	});
+});
+
+it('preserves the unedited pedal curve next to a resized press and releases before re-pressing', () => {
+	const cc = (value: number, deltaTime: number) => ({
+		type: 'controller' as const,
+		channel: 0,
+		controllerType: 64,
+		value,
+		deltaTime
+	});
+	const score = readScore(
+		new Uint8Array(
+			writeMidi({
+				header: { format: 0, numTracks: 1, ticksPerBeat: 500 },
+				tracks: [
+					[
+						{ type: 'noteOn', channel: 0, noteNumber: 60, velocity: 85, deltaTime: 0 },
+						cc(110, 100),
+						cc(99, 100),
+						cc(20, 100),
+						{ type: 'noteOff', channel: 0, noteNumber: 60, velocity: 0, deltaTime: 100 },
+						cc(90, 100),
+						cc(78, 100),
+						cc(15, 100)
+					]
+				]
+			})
+		)
+	);
+	const editor = new MidiEditor(score);
+	const second = score.pedals[1];
+	editor.changePedal(second, editor.resizePedal(second, 'start', 0.15));
+	const reopened = readScore(editor.exportMidi());
+	expect(reopened.pedals).toEqual(score.pedals);
+	expect(
+		reopened.data.tracks[0].filter((e) => e.type === 'controller').map((e) => e.value)
+	).toEqual([110, 99, 20, 127, 0]);
+});

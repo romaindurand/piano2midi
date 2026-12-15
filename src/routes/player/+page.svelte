@@ -38,7 +38,7 @@
 	import type { PedalMode } from '#lib/player/pedal.js';
 	import { loadPiano, type Piano as PianoBank } from '#lib/player/piano.js';
 	import { attachScrubber } from '#lib/player/scrub.js';
-	import { createRoll, noteName } from '#lib/player/roll.js';
+	import { createRoll, noteName, type Editable } from '#lib/player/roll.js';
 	import { example } from '#lib/player/example.js';
 
 	type Song = { name: string; score: Score; original?: Recording; demo?: boolean };
@@ -122,7 +122,7 @@
 			getDivider: () => score.divider,
 			getSpectrogram: () => spectrogram,
 			splitting,
-			pedals: score.pedals,
+			getPedals: () => score.pedals,
 			pedalMode: untrack(() => pedalMode)
 		});
 		roll = view;
@@ -141,7 +141,7 @@
 			begin,
 			select(target) {
 				selection = target;
-				velocity = target.note.velocity;
+				if ('pitch' in target.note) velocity = target.note.velocity;
 			},
 			change,
 			refresh
@@ -321,7 +321,6 @@
 		if (scrubbing) seek(position);
 		closeSelection();
 		splitting = false;
-		if (showingSpectrum) setSpectrum(false);
 		editing = !editing;
 	}
 	function clearSpectrogram() {
@@ -330,7 +329,7 @@
 		spectrogram = undefined;
 	}
 	function setSpectrum(enabled: boolean) {
-		if (!editing || !song.original) return;
+		if (!song.original) return;
 		if (scrubbing) seek(position);
 		closeSelection();
 		showingSpectrum = enabled;
@@ -364,8 +363,11 @@
 		roll?.edit(editing && !splitting, selection?.note);
 		if (playing || scrubbing || position > status.duration) seek(position);
 	}
-	function change(note: Note, next: Note | null) {
-		editor.change(note, next);
+	function change(note: Editable, next: Editable | null) {
+		if ('pitch' in note) {
+			if (next && !('pitch' in next)) return;
+			editor.change(note, next);
+		} else editor.changePedal(note, next);
 		if (!next) selection = undefined;
 		refresh();
 	}
@@ -625,20 +627,20 @@
 				>
 					<Pencil size={17} /><span>Édition</span>
 				</button>
+				{#if song.original}
+					<button
+						class="spectrum"
+						aria-label="Spectrogramme"
+						aria-pressed={showingSpectrum}
+						title={showingSpectrum
+							? 'Afficher les repères de temps'
+							: 'Afficher le spectrogramme de l’original'}
+						onclick={() => setSpectrum(!showingSpectrum)}
+					>
+						<AudioLines size={20} />
+					</button>
+				{/if}
 				{#if editing}
-					{#if song.original}
-						<button
-							class="spectrum"
-							aria-label="Spectrogramme"
-							aria-pressed={showingSpectrum}
-							title={showingSpectrum
-								? 'Afficher les repères de temps'
-								: 'Afficher le spectrogramme de l’original'}
-							onclick={() => setSpectrum(!showingSpectrum)}
-						>
-							<AudioLines size={20} />
-						</button>
-					{/if}
 					<button
 						class="split"
 						aria-label="Séparer les mains"
@@ -705,34 +707,41 @@
 			{#if selection}
 				{@const selected = selection.note}
 				<div
-					class="note-panel"
+					class={['note-panel', { 'pedal-panel': !('pitch' in selected) }]}
 					role="group"
-					aria-label="Modifier la note"
+					aria-label={'pitch' in selected ? 'Modifier la note' : 'Modifier l’appui de pédale'}
 					style:--x={selection.x * 100 + '%'}
 					style:--y={selection.y * 100 + '%'}
 					style:--offset={selection.x > 0.5 ? '-252px' : '16px'}
 				>
 					<div class="note-heading">
-						<Piano size={16} />
-						{noteName(selected.pitch)}
-						<button aria-label="Fermer le panneau de note" onclick={closeSelection}>
+						{#if 'pitch' in selected}
+							<Piano size={16} />
+							{noteName(selected.pitch)}
+						{:else}
+							Pédale de sustain
+						{/if}
+						<button aria-label="Fermer le panneau" onclick={closeSelection}>
 							<X size={16} />
 						</button>
 					</div>
-					<label>
-						Volume de la note <b>{velocity}</b>
-						<input
-							type="range"
-							min="1"
-							max="127"
-							aria-label="Volume de la note"
-							bind:value={velocity}
-							style:--amount={((velocity - 1) / 126) * 100 + '%'}
-							onchange={() => change(selected, { ...selected, velocity })}
-						/>
-					</label>
+					{#if 'pitch' in selected}
+						<label>
+							Volume de la note <b>{velocity}</b>
+							<input
+								type="range"
+								min="1"
+								max="127"
+								aria-label="Volume de la note"
+								bind:value={velocity}
+								style:--amount={((velocity - 1) / 126) * 100 + '%'}
+								onchange={() => change(selected, { ...selected, velocity })}
+							/>
+						</label>
+					{/if}
 					<button class="remove" onclick={() => change(selected, null)}>
-						<Trash2 size={15} /> Supprimer la note
+						<Trash2 size={15} />
+						{'pitch' in selected ? 'Supprimer la note' : 'Supprimer l’appui'}
 					</button>
 				</div>
 			{/if}
@@ -745,14 +754,20 @@
 			<span class="instrument-name"><Piano size={16} />Roland Nice Piano</span>
 		{/if}
 		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
-		{#if pedalMode !== 'off' && !song.score.pedals.length}
-			<span class="no-pedal" role="status">Aucun appui de pédale dans ce MIDI</span>
+		{#if pedalMode !== 'off' && !status.hasPedals}
+			<span class="no-pedal" role="status">
+				{editing && !splitting
+					? 'Double-cliquez ou touchez deux fois la colonne ambre pour ajouter un appui'
+					: 'Aucun appui de pédale dans ce MIDI'}
+			</span>
 		{/if}
 		<span class="hint">
 			{splitting
 				? 'Cliquez pour placer un point · Glissez pour le déplacer · Clic droit ou double tap pour le supprimer'
 				: showingSpectrum
-					? 'Les harmoniques sont aussi visibles · Double-cliquez pour ajouter une note'
+					? editing
+						? 'Les harmoniques sont aussi visibles · Double-cliquez pour ajouter une note'
+						: 'Spectrogramme de l’enregistrement original'
 					: editing
 						? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
 						: 'Glissez un fichier .mid ou .midi sur la page'}
@@ -1057,6 +1072,13 @@
 		color: var(--lime);
 		font-weight: 750;
 	}
+	.pedal-panel {
+		top: clamp(6px, calc(var(--y) - 46px), 100% - 102px);
+	}
+	.pedal-panel .note-heading {
+		color: #ffb65c;
+		margin-bottom: 6px;
+	}
 	.note-heading button {
 		width: 28px;
 		height: 28px;
@@ -1300,6 +1322,16 @@
 	@media (max-width: 560px) {
 		.details:has(.no-pedal) .instrument-name {
 			display: none;
+		}
+	}
+	@media (max-width: 410px) {
+		.controls:has(.spectrum):has(.save) .clock {
+			display: none;
+		}
+		.tools:has(.spectrum):has(.save) {
+			grid-column: 1/-1;
+			width: 100%;
+			justify-content: space-between;
 		}
 	}
 	@media (max-width: 380px) {

@@ -1,15 +1,15 @@
 import type { Edge, MidiEditor } from './editor';
-import type { Point, Roll } from './roll';
+import type { Editable, Point, Roll } from './roll';
 import type { Note } from './score';
 
-export type Selection = { note: Note; x: number; y: number };
+export type Selection = { note: Editable; x: number; y: number };
 
 type Handlers = {
 	play: (target?: number | Note) => void;
 	begin: () => void;
 	select: (selection: Selection) => void;
 	refresh: () => void;
-	change: (note: Note, next: Note | null) => void;
+	change: (note: Editable, next: Editable | null) => void;
 };
 
 export function attachNoteGestures(
@@ -21,7 +21,8 @@ export function attachNoteGestures(
 	const controller = new AbortController();
 	const { signal } = controller;
 	let press: { id: number; pitch?: number; point?: Point } | undefined;
-	let drag: { id: number; x: number; y: number; note: Note; edge?: Edge; draft?: Note } | undefined;
+	let drag:
+		{ id: number; x: number; y: number; note: Editable; edge?: Edge; draft?: Editable } | undefined;
 
 	function insert(event: MouseEvent) {
 		if (!editor || event.button !== 0 || drag) return;
@@ -29,7 +30,9 @@ export function attachNoteGestures(
 		const target = roll.insertion(event.clientX - rect.left, event.clientY - rect.top);
 		if (!target) return;
 		handlers.begin();
-		if (editor.add(target.pitch, target.start, target.nearest)) handlers.refresh();
+		if (target.pitch === undefined) editor.addPedal(target.start);
+		else if (!editor.add(target.pitch, target.start, target.nearest)) return;
+		handlers.refresh();
 	}
 
 	// Touch browsers don't all synthesize dblclick. Only count completed
@@ -82,8 +85,10 @@ export function attachNoteGestures(
 		}
 		if (event.button !== 0) return;
 		press = { id: event.pointerId };
-		handlers.play(target.note);
-		roll.press(target.note.pitch);
+		if ('pitch' in target.note) {
+			handlers.play(target.note);
+			roll.press(target.note.pitch);
+		}
 		// In playback mode the scrubber still owns drags on the roll.
 		if (!editor) return;
 		event.preventDefault();
@@ -126,11 +131,11 @@ export function attachNoteGestures(
 		const dy = event.clientY - drag.y;
 		// A tap on a handle selects the note just like a tap on its body.
 		if (!drag.draft && Math.abs(dy) < (event.pointerType === 'touch' ? 6 : 3)) return;
-		drag.draft = editor.resize(
-			drag.note,
-			drag.edge,
-			drag.note[drag.edge] - dy / roll.pixelsPerSecond
-		);
+		const time = drag.note[drag.edge] - dy / roll.pixelsPerSecond;
+		drag.draft =
+			'pitch' in drag.note
+				? editor.resize(drag.note, drag.edge, time)
+				: editor.resizePedal(drag.note, drag.edge, time);
 		roll.edit(true, drag.note, drag.draft);
 	}
 

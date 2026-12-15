@@ -1,13 +1,14 @@
 import type { Score } from './score';
 
 export const pedalModes = { off: 0, discreet: 1, extended: 2 } as const;
+export type PedalSpan = { start: number; end: number };
 export type PedalMode = keyof typeof pedalModes;
 const amber = '#ffb65c';
 
 // One sustain lane for all channels, without stacking translucent rectangles
 // when several channels hold the pedal at the same time.
 export function sustainSpans(pedals: Score['pedals']) {
-	const spans: { start: number; end: number }[] = [];
+	const spans: PedalSpan[] = [];
 	for (const { start, end } of [...pedals].sort((a, b) => a.start - b.start)) {
 		if (end <= start) continue;
 		const last = spans.at(-1);
@@ -25,14 +26,18 @@ export function drawPedals(
 	line: number,
 	x: number,
 	width: number,
-	extension: number
+	extension: number,
+	register: (span: PedalSpan, y: number, h: number) => void,
+	selected?: PedalSpan,
+	preview?: PedalSpan
 ) {
 	ctx.fillStyle = '#ffb65c0d';
 	ctx.fillRect(x, 0, width, line);
 	ctx.fillStyle = '#ffb65c55';
 	ctx.fillRect(x, 0, 1, line);
 	let down = false;
-	for (const { start, end } of spans) {
+	for (const span of spans) {
+		const { start, end } = span === selected && preview ? preview : span;
 		if (end <= position) continue;
 		const bottom = line - (start - position) * scale;
 		if (bottom <= 0) break;
@@ -49,6 +54,7 @@ export function drawPedals(
 		ctx.fill();
 		ctx.fillStyle = '#ffffff52';
 		if (width > 4) ctx.fillRect(x + 2, y + 1, width - 4, 2);
+		register(span, y, h);
 	}
 	return down;
 }

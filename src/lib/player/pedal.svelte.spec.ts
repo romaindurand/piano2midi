@@ -1,4 +1,8 @@
 import { expect, it, vi } from 'vitest';
+import { MidiEditor } from './editor';
+import { attachNoteGestures } from './note-gestures';
+import { readScore } from './score';
+import { encodeMidi } from '../transcription/midi';
 import { sustainSpans } from './pedal';
 import { createRoll } from './roll';
 
@@ -21,7 +25,7 @@ it('slides in one key, draws the sustain behind the notes and restores the origi
 	document.body.append(canvas);
 	const note = { pitch: 60, velocity: 90, start: 0.5, end: 2.4, release: 2.4 };
 	const roll = createRoll(canvas, [note], {
-		pedals: [
+		getPedals: () => [
 			{ channel: 0, start: 0.4, end: 1.8 },
 			{ channel: 0, start: 3, end: 4 }
 		]
@@ -58,6 +62,83 @@ it('slides in one key, draws the sustain behind the notes and restores the origi
 		roll.setPedalMode('off');
 		await vi.waitFor(() => expect(roll.pianoKey({ x: 1059.9, y: 440 })).toBe(108));
 	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});
+
+it('edits the pedal silently by touch and mouse, only in its own column', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:1060px;height:500px';
+	document.body.append(canvas);
+	canvas.setPointerCapture = vi.fn();
+	const score = readScore(encodeMidi([{ pitch: 60, velocity: 72, start: 1, end: 1.5 }]));
+	const editor = new MidiEditor(score);
+	const roll = createRoll(canvas, score.notes, {
+		getPedals: () => score.pedals,
+		pedalMode: 'extended'
+	});
+	const play = vi.fn(),
+		select = vi.fn();
+	const detach = attachNoteGestures(canvas, roll, editor, {
+		play,
+		select,
+		begin: vi.fn(),
+		refresh: () => roll.edit(true),
+		change(note, next) {
+			editor.changePedal(note, next);
+			roll.edit(true);
+		}
+	});
+	function send(type: string, y: number, pointerType = 'touch', button = 0) {
+		const { left, top } = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new PointerEvent(type, {
+				isPrimary: true,
+				clientX: left + 1050,
+				clientY: top + y,
+				pointerType,
+				button,
+				cancelable: true
+			})
+		);
+	}
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		roll.edit(true);
+		roll.draw(0.5, 0.5);
+		send('click', 320);
+		send('click', 320);
+		expect(score.pedals).toHaveLength(1);
+		expect(roll.hit(470, 280, false)?.note).toBe(score.notes[0]);
+		expect(roll.hit(100, 280, false)).toBeUndefined();
+		const first = score.pedals[0];
+		expect(first.start).toBeCloseTo(1, 1);
+		expect(first.end).toBeCloseTo(1.5, 1);
+		for (const y of [243, 280, 318]) {
+			select.mockClear();
+			send('pointerdown', y);
+			send('pointerup', y);
+			expect(select).toHaveBeenCalledWith(
+				expect.objectContaining({
+					note: { start: first.start, end: first.end }
+				})
+			);
+		}
+		send('pointerdown', 243);
+		send('pointermove', 203);
+		expect(score.pedals[0]).toBe(first);
+		send('pointerup', 203);
+		expect(score.pedals[0].end).toBeCloseTo(first.end + 40 / roll.pixelsPerSecond, 2);
+		send('pointerdown', 318, 'mouse');
+		send('pointermove', 302, 'mouse');
+		send('pointerup', 302, 'mouse');
+		expect(score.pedals[0].start).toBeCloseTo(first.start + 16 / roll.pixelsPerSecond, 2);
+		send('pointerdown', 280, 'mouse', 2);
+		expect(score.pedals).toEqual([]);
+		expect(play).not.toHaveBeenCalled();
+	} finally {
+		detach();
 		roll.destroy();
 		canvas.remove();
 	}

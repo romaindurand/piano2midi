@@ -10,7 +10,7 @@ type Source = {
 	on?: MidiNoteOnEvent;
 	off?: MidiNoteOffEvent | MidiNoteOnEvent;
 };
-type Pedal = { channel: number; start: number; end: number };
+export type Pedal = { channel: number; start: number; end: number };
 export type Score = {
 	divider: Divider;
 	notes: Note[];
@@ -49,7 +49,7 @@ export function readScore(bytes: Uint8Array): Score {
 	const notes: Note[] = [];
 	const pressed = new Map<number, Note[]>();
 	const sources = new Map<Note, Source>();
-	const sustained = new Map<number, { start: number; notes: Note[] }>();
+	const sustained = new Map<number, number>();
 	const pedals: Pedal[] = [];
 	let seconds = 0;
 
@@ -68,10 +68,9 @@ export function readScore(bytes: Uint8Array): Score {
 	};
 
 	function releasePedal(channel: number) {
-		const pedal = sustained.get(channel);
-		if (!pedal) return;
-		pedals.push({ channel, start: pedal.start, end: seconds });
-		for (const note of pedal.notes) note.release = Math.max(note.end, seconds);
+		const start = sustained.get(channel);
+		if (start === undefined) return;
+		if (seconds > start) pedals.push({ channel, start, end: seconds });
 		sustained.delete(channel);
 	}
 
@@ -81,8 +80,7 @@ export function readScore(bytes: Uint8Array): Score {
 			segments.push({ tick, seconds, step: perTick(event.microsecondsPerBeat) });
 		if (event.type === 'controller' && event.controllerType === 64) {
 			if (event.value < 64) releasePedal(event.channel);
-			else if (!sustained.has(event.channel))
-				sustained.set(event.channel, { start: seconds, notes: [] });
+			else if (!sustained.has(event.channel)) sustained.set(event.channel, seconds);
 		}
 		if (event.type !== 'noteOn' && event.type !== 'noteOff') continue;
 		const key = event.channel * 128 + event.noteNumber;
@@ -109,7 +107,6 @@ export function readScore(bytes: Uint8Array): Score {
 			if (!note) continue;
 			sources.get(note)!.off = event;
 			note.end = note.release = Math.max(clock.seconds(clock.tick(note.start) + 1), seconds);
-			sustained.get(event.channel)?.notes.push(note);
 		}
 	}
 	if (!notes.length) throw new Error('Ce fichier MIDI ne contient aucune note.');
@@ -117,6 +114,43 @@ export function readScore(bytes: Uint8Array): Score {
 	for (const queue of pressed.values()) {
 		for (const note of queue) note.end = note.release = Math.max(note.start + 0.15, seconds);
 	}
-	const duration = notes.reduce((end, note) => Math.max(end, note.release), seconds);
-	return { notes, duration, data, bytes, sources, clock, pedals, divider: readDivider(tracks[0]) };
+	pedals.sort((a, b) => a.start - b.start || a.channel - b.channel);
+	const score = {
+		notes,
+		duration: seconds,
+		data,
+		bytes,
+		sources,
+		clock,
+		pedals,
+		divider: readDivider(tracks[0])
+	};
+	applySustain(score, seconds);
+	return score;
+}
+
+// A pedal catches releases in [start, end), including at tempo changes.
+// Each channel's intervals are sorted and non-overlapping.
+export function applySustain(score: Score, minimumDuration: number) {
+	const channels = new Map<number, Pedal[]>();
+	let duration = minimumDuration;
+	for (const pedal of score.pedals) {
+		const list = channels.get(pedal.channel) ?? [];
+		list.push(pedal);
+		channels.set(pedal.channel, list);
+		duration = Math.max(duration, pedal.end);
+	}
+	for (const note of score.notes) {
+		const list = channels.get(score.sources.get(note)!.channel) ?? [];
+		let lo = 0,
+			hi = list.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1;
+			if (list[mid].start <= note.end) lo = mid + 1;
+			else hi = mid;
+		}
+		note.release = Math.max(note.end, list[lo - 1]?.end ?? 0);
+		duration = Math.max(duration, note.release);
+	}
+	score.duration = duration;
 }

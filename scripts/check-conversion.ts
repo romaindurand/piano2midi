@@ -164,6 +164,16 @@ try {
 		assert(await page.getByRole('button', { name: 'Lecture', exact: true }).isVisible());
 		assert(await page.getByRole('button', { name: 'Accélérer' }).isDisabled());
 
+		const spectrum = page.getByRole('button', { name: 'Spectrogramme' });
+		const edit = page.getByRole('button', { name: 'Mode édition' });
+		assert.equal(await edit.getAttribute('aria-pressed'), 'false');
+		await spectrum.click();
+		for (const editing of ['true', 'false']) {
+			await edit.click();
+			assert.equal(await edit.getAttribute('aria-pressed'), editing);
+			assert.equal(await spectrum.getAttribute('aria-pressed'), 'true');
+		}
+
 		// A standalone MIDI must not keep the previous recording in the mix.
 		await page.setInputFiles('input[type=file]', {
 			name: 'relecture.mid',
@@ -172,6 +182,7 @@ try {
 		});
 		await page.getByText('relecture', { exact: true }).waitFor();
 		assert.equal(await mixButton.count(), 0);
+		assert.equal(await spectrum.count(), 0);
 		await page.getByRole('link', { name: 'Convertisseur' }).click();
 		await link.waitFor();
 

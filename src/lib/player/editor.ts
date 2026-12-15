@@ -8,15 +8,26 @@ import {
 	type Divider,
 	type SplitPoint
 } from './hands';
-import type { Note, Score } from './score';
+import { sustainSpans, type PedalSpan } from './pedal';
+import { applySustain, type Note, type Pedal, type Score } from './score';
 
 export type Edge = 'start' | 'end';
 type Change =
-	{ note: Note; before: Note | null; after: Note | null } | { before: Divider; after: Divider };
+	| { pedals: true; before: Pedal[]; after: Pedal[] }
+	| { note: Note; before: Note | null; after: Note | null }
+	| { before: Divider; after: Divider };
 
 function equal(a: Note | null, b: Note | null) {
 	return (
 		a === b || (!!a && !!b && a.start === b.start && a.end === b.end && a.velocity === b.velocity)
+	);
+}
+
+function samePedals(a: Pedal[], b: Pedal[]) {
+	return (
+		a === b ||
+		(a.length === b.length &&
+			a.every((p, i) => p.channel === b[i].channel && p.start === b[i].start && p.end === b[i].end))
 	);
 }
 
@@ -27,29 +38,42 @@ export class MidiEditor {
 	private redoStack: Change[] = [];
 	private saved = new Map<Note, Note | null>();
 	private savedDivider: Divider;
+	private savedPedals: Pedal[];
+	private readonly originalPedals: Pedal[];
 	private readonly duration: number;
 
 	constructor(readonly score: Score) {
 		this.duration = score.duration;
+		this.savedPedals = this.originalPedals = score.pedals;
 		this.savedDivider = score.divider;
 	}
 
 	get status() {
 		return {
-			dirty: this.saved.size > 0 || !sameDivider(this.savedDivider, this.score.divider),
+			dirty:
+				this.saved.size > 0 ||
+				!samePedals(this.savedPedals, this.score.pedals) ||
+				!sameDivider(this.savedDivider, this.score.divider),
 			undo: this.undoStack.length > 0,
 			redo: this.redoStack.length > 0,
 			count: this.score.notes.length,
+			hasPedals: this.score.pedals.length > 0,
 			duration: this.score.duration
 		};
 	}
 
 	markSaved() {
 		this.saved.clear();
+		this.savedPedals = this.score.pedals;
 		this.savedDivider = this.score.divider;
 	}
 
 	private apply(change: Change, side: 'before' | 'after') {
+		if ('pedals' in change) {
+			this.score.pedals = change[side];
+			applySustain(this.score, this.duration);
+			return;
+		}
 		if (!('note' in change)) {
 			this.score.divider = change[side];
 			return;
@@ -71,7 +95,8 @@ export class MidiEditor {
 				notes.sort((a, b) => a.start - b.start || sources.get(a)!.order - sources.get(b)!.order);
 			}
 		}
-		this.score.duration = notes.reduce((end, n) => Math.max(end, n.release), this.duration);
+		const end = this.score.pedals.reduce((t, p) => Math.max(t, p.end), this.duration);
+		this.score.duration = notes.reduce((t, n) => Math.max(t, n.release), end);
 	}
 
 	private commit(change: Change) {
@@ -89,6 +114,58 @@ export class MidiEditor {
 	change(note: Note, after: Note | null) {
 		if (equal(note, after) || !this.score.notes.includes(note)) return;
 		this.commit({ note, before: { ...note }, after });
+	}
+
+	private setPedals(after: Pedal[]) {
+		const before = this.score.pedals;
+		after.sort((a, b) => a.start - b.start || a.channel - b.channel);
+		if (!samePedals(before, after)) this.commit({ pedals: true, before, after });
+	}
+
+	addPedal(time: number) {
+		const { clock, pedals, sources } = this.score;
+		const tick = Math.max(0, clock.tick(time));
+		const start = clock.seconds(tick);
+		let duration = 0.5,
+			distance = Infinity,
+			limit = Infinity;
+		for (const span of sustainSpans(pedals)) {
+			if (span.start <= start && start < span.end) return;
+			if (span.start > start) limit = Math.min(limit, span.start);
+			const gap = Math.max(span.start - start, start - span.end);
+			if (gap < distance) {
+				distance = gap;
+				duration = span.end - span.start;
+			}
+		}
+		const end = Math.min(limit, clock.seconds(Math.max(tick + 1, clock.tick(start + duration))));
+		const channels = new Set(Array.from(sources.values(), (source) => source.channel));
+		this.setPedals([...pedals, ...Array.from(channels, (channel) => ({ channel, start, end }))]);
+	}
+
+	resizePedal(span: PedalSpan, edge: Edge, seconds: number): PedalSpan {
+		const { clock, pedals } = this.score;
+		let min = edge === 'start' ? 0 : clock.tick(span.start) + 1;
+		let max = edge === 'start' ? clock.tick(span.end) - 1 : Infinity;
+		for (const pedal of pedals) {
+			if (edge === 'start' && pedal.end <= span.start) min = Math.max(min, clock.tick(pedal.end));
+			if (edge === 'end' && pedal.start >= span.end) max = Math.min(max, clock.tick(pedal.start));
+		}
+		return { ...span, [edge]: clock.seconds(Math.max(min, Math.min(max, clock.tick(seconds)))) };
+	}
+
+	changePedal(span: PedalSpan, next: PedalSpan | null) {
+		// A single visible rectangle can contain several overlapping channels.
+		// Move its outside edges, clipping internal intervals only when necessary.
+		this.setPedals(
+			this.score.pedals.flatMap((pedal) => {
+				if (pedal.end <= span.start || pedal.start >= span.end) return [pedal];
+				if (!next) return [];
+				const start = pedal.start === span.start ? next.start : Math.max(pedal.start, next.start);
+				const end = pedal.end === span.end ? next.end : Math.min(pedal.end, next.end);
+				return end > start ? [{ ...pedal, start, end }] : [];
+			})
+		);
 	}
 
 	private release(channel: number, end: number) {
@@ -165,8 +242,9 @@ export class MidiEditor {
 	exportMidi() {
 		const { data, clock, sources, notes, bytes } = this.score;
 		if (!this.undoStack.length) return new Uint8Array(bytes);
+		const sustain = pedalExport(this.score, this.originalPedals);
 		if (this.score.divider.length > 1 || data.tracks[0].some(isDividerEvent))
-			return exportHands(this.score);
+			return exportHands(this.score, sustain);
 		const present = new Set(notes);
 		const events = new Map<MidiEvent, Note | null>();
 		const additions = data.tracks.map(() => ({
@@ -199,12 +277,12 @@ export class MidiEditor {
 		const tracks = data.tracks.map((track, index) => {
 			// Stable sorting puts added releases before existing attacks on the
 			// same tick, and added attacks after any existing releases.
-			const updated = additions[index].releases;
+			const updated = [...sustain.tracks[index].up, ...additions[index].releases];
 			let tick = 0;
 			for (const event of track) {
 				tick += event.deltaTime;
 				const note = events.get(event);
-				if (note === null || event.type === 'endOfTrack') continue;
+				if (note === null || event.type === 'endOfTrack' || sustain.replaces(event, tick)) continue;
 				if (note && event.type === 'noteOn' && event.velocity > 0) {
 					updated.push({ ...event, velocity: note.velocity, deltaTime: clock.tick(note.start) });
 					if (!sources.get(note)!.off) {
@@ -220,6 +298,7 @@ export class MidiEditor {
 					updated.push({ ...event, deltaTime: note ? clock.tick(note.end) : tick });
 				}
 			}
+			for (const down of sustain.tracks[index].down) updated.push(down);
 			for (const attack of additions[index].attacks) updated.push(attack);
 			return finishTrack(updated, tick);
 		});
@@ -234,8 +313,58 @@ function finishTrack(events: MidiEvent[], end: number) {
 	return events;
 }
 
-function exportHands({ data, clock, notes, sources, divider }: Score) {
-	const conductor: MidiEvent[] = [dividerEvent(divider)];
+// Keep untouched CC64 curves, even on a channel with edited presses. At an
+// adjoining boundary write releases before presses, including original events.
+function pedalExport(score: Score, original: Pedal[]) {
+	const { data, pedals, clock, sources } = score;
+	const tracks = data.tracks.map(() => ({ up: [] as MidiEvent[], down: [] as MidiEvent[] }));
+	const key = (p: Pedal) => [p.channel, p.start, p.end].join('/');
+	const previous = new Set(original.map(key));
+	const current = new Set(pedals.map(key));
+	const removed = original.filter((p) => !current.has(key(p)));
+	const added = pedals.filter((p) => !previous.has(key(p)));
+	const routing = new Map<number, number>();
+	for (const { channel, start, end } of added) {
+		let index = routing.get(channel);
+		if (index === undefined) {
+			index = data.tracks.findIndex((track) =>
+				track.some(
+					(e) => e.type === 'controller' && e.controllerType === 64 && e.channel === channel
+				)
+			);
+			if (index < 0)
+				index = Array.from(sources.values()).find((s) => s.channel === channel)?.track ?? 0;
+			routing.set(channel, index);
+		}
+		const controller = { type: 'controller', controllerType: 64, channel } as const;
+		tracks[index].down.push({ ...controller, value: 127, deltaTime: clock.tick(start) });
+		tracks[index].up.push({ ...controller, value: 0, deltaTime: clock.tick(end) });
+	}
+	function replaces(event: MidiEvent, tick: number) {
+		if (event.type !== 'controller' || event.controllerType !== 64) return false;
+		const time = clock.seconds(tick);
+		if (
+			removed.some(
+				(p) =>
+					p.channel === event.channel &&
+					(event.value >= 64 ? time >= p.start && time < p.end : time === p.end)
+			)
+		)
+			return true;
+		// An intermediate half-pedal value must not release a new press.
+		return added.some((p) => p.channel === event.channel && time > p.start && time < p.end);
+	}
+	return { tracks, replaces };
+}
+
+function exportHands(
+	{ data, clock, notes, sources, divider }: Score,
+	sustain: ReturnType<typeof pedalExport>
+) {
+	const conductor: MidiEvent[] = [
+		dividerEvent(divider),
+		...sustain.tracks.flatMap((track) => track.up)
+	];
 	const left: MidiEvent[] = [{ type: 'trackName', text: 'Main gauche', deltaTime: 0 }];
 	const right: MidiEvent[] = [{ type: 'trackName', text: 'Main droite', deltaTime: 0 }];
 	let end = 0;
@@ -250,13 +379,15 @@ function exportHands({ data, clock, notes, sources, divider }: Score) {
 				event.type === 'noteOff' ||
 				event.type === 'endOfTrack' ||
 				(index && event.type === 'trackName') ||
-				isDividerEvent(event)
+				isDividerEvent(event) ||
+				sustain.replaces(event, tick)
 			)
 				continue;
 			conductor.push({ ...event, deltaTime: tick });
 		}
 		end = Math.max(end, tick);
 	}
+	for (const track of sustain.tracks) for (const down of track.down) conductor.push(down);
 	for (const note of notes) {
 		const track = isLeft(divider, note.pitch, note.start) ? left : right;
 		const { channel, off } = sources.get(note)!;

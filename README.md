@@ -28,13 +28,23 @@ Activez le crayon **Édition** pour modifier un MIDI importé, une transcription
 - Utilisez **Ctrl+Z** pour annuler et **Ctrl+Y** pour rétablir, ou les deux flèches à côté du crayon.
 - Une pastille et un halo verts signalent des changements depuis le dernier téléchargement. Téléchargez le MIDI pour conserver les modifications avant d’ouvrir un autre fichier ou de quitter le lecteur. L’historique reste disponible après le téléchargement.
 
+### Édition de la pédale
+
+Activez **Édition** et choisissez **Pédale → Discret** ou **Étendu**. Les gestes se font dans la colonne ambre à droite du clavier, sans aperçu sonore. En mode étendu, la bande translucide laisse les notes de piano accessibles.
+
+- Double-cliquez ou touchez deux fois un espace libre de la colonne pour créer un appui. Il reprend la durée de l’appui le plus proche, ou 0,5 seconde pour le premier. Il s’arrête au plus tard au début du suivant.
+- Tirez le bord inférieur pour déplacer le début, ou le bord supérieur pour déplacer la fin.
+- Cliquez ou touchez un appui pour ouvrir son panneau de suppression. Le clic droit le supprime directement.
+
+Les nouveaux appuis agissent sur tous les canaux de notes. Les appuis superposés de plusieurs canaux forment un seul rectangle. Déplacer un bord ajuste les intervalles concernés et supprimer le rectangle les retire ensemble. Les changements modifient la résonance à la lecture et sont enregistrés en MIDI (CC64). Ils partagent l’historique des notes.
+
 ### Spectrogramme de l’original
 
-Après une conversion, ouvrez le lecteur et activez **Édition**, puis **Spectrogramme** (icône d’onde sonore). Le temps monte depuis le clavier et chaque fréquence est alignée sur sa touche, avec le la4 à 440 Hz. Les zones claires indiquent les fréquences les plus fortes. Les notes MIDI restent modifiables et deviennent translucides.
+Après une conversion, ouvrez le lecteur et activez **Spectrogramme** (icône d’onde sonore). Il reste visible quand vous entrez en mode **Édition** ou en sortez. Le temps monte depuis le clavier et chaque fréquence est alignée sur sa touche, avec le la4 à 440 Hz. Les zones claires indiquent les fréquences les plus fortes. Les notes MIDI deviennent translucides.
 
 La grille glisse vers la gauche pendant le calcul. Dès que la grille est sortie et que la portion visible de l’audio est prête, les sons apparaissent des plus forts aux plus faibles en 1,5 seconde. À la désactivation, les sons les plus forts disparaissent en dernier, puis la grille revient.
 
-Pour vérifier une note manquante, écoutez l’original et cherchez une bande lumineuse sans note superposée. Une note de piano produit aussi des harmoniques plus aiguës. Double-cliquez ou touchez deux fois à la base de la bande pour ajouter la note. L’analyse se fait dans le navigateur à partir de l’enregistrement original. Un fichier MIDI ouvert seul ne contient pas cet enregistrement.
+Pour vérifier une note manquante, écoutez l’original et cherchez une bande lumineuse sans note superposée. Une note de piano produit aussi des harmoniques plus aiguës. En mode **Édition**, double-cliquez ou touchez deux fois à la base de la bande pour ajouter la note. L’analyse se fait dans le navigateur à partir de l’enregistrement original. Un fichier MIDI ouvert seul ne contient pas cet enregistrement.
 
 ### Séparation des mains
 
