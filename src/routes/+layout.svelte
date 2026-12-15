@@ -1,7 +1,11 @@
 <script lang="ts">
+	import '@fontsource-variable/manrope';
+	import './style.css';
+	import { setSession } from '#lib/player/session.js';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 
+	setSession({});
 	let { children }: LayoutProps = $props();
 </script>
 

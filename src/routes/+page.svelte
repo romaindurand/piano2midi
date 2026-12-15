@@ -1,7 +1,7 @@
 <script lang="ts">
-	import '@fontsource-variable/manrope';
-	import './style.css';
-	import { onDestroy } from 'svelte';
+	import { resolve } from '$app/paths';
+	import { onDestroy, onMount } from 'svelte';
+	import { getSession, type Recording } from '#lib/player/session.js';
 	import {
 		ArrowRight,
 		BrainCircuit,
@@ -13,6 +13,7 @@
 		Gpu,
 		Mic,
 		Music2,
+		Piano,
 		ShieldCheck,
 		Square,
 		Upload,
@@ -34,13 +35,15 @@
 	let dragging = $state(false);
 	let error = $state('');
 	let reading = $state(false);
-	let clip = $state.raw<{ name: string; url: string; samples: Float32Array; waveform: number[] }>();
+	const session = getSession();
+	let clip = $state.raw<Recording & { url: string; waveform: number[] }>();
 	let progress = $state<Extract<Update, { state: 'progress' }>>();
 	let result = $state.raw<Extract<Update, { state: 'done' }>>();
 	let engine = $derived(progress?.engine ?? result?.engine);
 	let noteCount = $derived(result?.events.filter((e) => e.pitch > 0).length ?? 0);
 	let pedalCount = $derived((result?.events.length ?? 0) - noteCount);
 	let midiUrl = $state('');
+	let midiName = $derived(clip?.file.name.replace(/\.[^.]*$/, '') + '.mid');
 	let preview = $state.raw<AudioContext>();
 	let original: HTMLAudioElement | undefined;
 	let help: HTMLDialogElement;
@@ -75,7 +78,29 @@
 		}
 	}
 
+	function showClip(file: File, samples: Float32Array) {
+		clip = { file, samples, url: URL.createObjectURL(file), waveform: peaks(samples) };
+	}
+
+	function showResult(data: Extract<Update, { state: 'done' }>) {
+		result = data;
+		midiUrl = URL.createObjectURL(new Blob([data.midi], { type: 'audio/midi' }));
+	}
+
+	onMount(() => {
+		if (session.take) {
+			const { file, samples, result } = session.take;
+			showClip(file, samples);
+			showResult(result);
+		}
+	});
+
 	function clear() {
+		session.take = undefined;
+		dispose();
+	}
+
+	function dispose() {
 		generation++;
 		cancel?.();
 		cancel = undefined;
@@ -91,7 +116,7 @@
 		error = '';
 		dragging = false;
 	}
-	onDestroy(clear);
+	onDestroy(dispose);
 
 	function switchMode(next: typeof mode) {
 		if (mode !== next) {
@@ -111,13 +136,7 @@
 				file = new File([await response.blob()], 'Prélude en do.mp3', { type: 'audio/mpeg' });
 			}
 			const samples = await decodeAudio(file);
-			if (id === generation)
-				clip = {
-					name: file.name,
-					samples,
-					url: URL.createObjectURL(file),
-					waveform: peaks(samples)
-				};
+			if (id === generation) showClip(file, samples);
 		} catch (reason) {
 			if (id === generation)
 				error = reason instanceof Error ? reason.message : 'Impossible de lire ce fichier.';
@@ -142,8 +161,9 @@
 				error = data.message;
 				return;
 			}
-			result = data;
-			midiUrl = URL.createObjectURL(new Blob([data.midi], { type: 'audio/midi' }));
+			if (!clip) return;
+			session.take = { file: clip.file, samples: clip.samples, result: data };
+			showResult(data);
 		});
 	}
 </script>
@@ -159,6 +179,7 @@
 <header>
 	<div class="bar">
 		<div class="brand"><img src={logo} width="34" height="34" alt="" />Piano<span>2</span>MIDI</div>
+		<a class="reader-link" href={resolve('/player')}><Piano size={18} />Lecteur MIDI</a>
 		<div class="privacy"><ShieldCheck size={17} />Traitement local</div>
 		<button class="help" onclick={() => help.showModal()}><CircleHelp size={17} />Aide</button>
 	</div>
@@ -207,7 +228,7 @@
 							original = audio;
 						}}
 						url={clip.url}
-						name={clip.name}
+						name={clip.file.name}
 						duration={clip.samples.length / sampleRate}
 						waveform={clip.waveform}
 						onplay={stopPreview}
@@ -250,11 +271,14 @@
 							: 's'} de pédale
 					</p>
 					<div class="actions">
+						<a class="primary" href={resolve('/player')}>
+							<Piano size={18} />Ouvrir dans le lecteur
+						</a>
 						<button class="secondary" onclick={() => void listen()}>
 							{#if preview}<Square size={15} />Arrêter{:else}<Music2 size={17} />Écouter le MIDI{/if}
 						</button>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- local Blob URL -->
-						<a class="primary" href={midiUrl} download={clip.name.replace(/\.[^.]*$/, '') + '.mid'}>
+						<a class="secondary" href={midiUrl} download={midiName}>
 							<Download size={18} />Télécharger le MIDI
 						</a>
 					</div>
@@ -349,13 +373,15 @@
 	</p>
 	<h3>3. Écoutez et téléchargez</h3>
 	<p>
-		Comparez l’aperçu au piano avec l’original, puis ouvrez le fichier .mid dans votre logiciel de
-		musique. Un accord dense ou du bruit peuvent entraîner des erreurs de transcription.
+		Ouvrez le lecteur pour suivre les notes et mélanger le piano MIDI avec votre enregistrement.
+		Téléchargez le fichier .mid pour le conserver. Un accord dense ou du bruit peuvent entraîner des
+		erreurs de transcription.
 	</p>
 	<p class="credits">
 		Modèle <a href="https://github.com/Yujia-Yan/Transkun">Transkun</a> de Yujia Yan ·
 		<a href="https://huggingface.co/TuesdayCrowd/transkun-onnx">Export ONNX</a>
-		de Tuesday Crowd. Exemple et aperçu réalisés à partir du
+		de Tuesday Crowd. Le lecteur et l’aperçu MIDI utilisent Roland Nice Piano. Exemple audio réalisé à
+		partir du
 		<a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a>
 		d’Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> (extraits réencodés,
 		transposés et mixés).

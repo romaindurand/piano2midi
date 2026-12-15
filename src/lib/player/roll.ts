@@ -1,0 +1,172 @@
+import { time } from '../audio';
+import type { Note } from './score';
+
+const black = (pitch: number) => [1, 3, 6, 8, 10].includes(pitch % 12);
+const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const color = (pitch: number) => (pitch < 60 ? '#60decf' : '#bcf879');
+const ahead = 5;
+
+function keyboard(notes: Note[], width: number) {
+	let low = 60,
+		high = 64;
+	for (const note of notes) {
+		low = Math.min(low, note.pitch);
+		high = Math.max(high, note.pitch);
+	}
+	// Keep a full piano on desktop. On narrow screens retain the whole
+	// playable range of the song and a few neighbouring keys.
+	let first = width >= 820 ? Math.min(low, 21) : Math.max(0, Math.min(low - 3, 45));
+	let last = width >= 820 ? Math.max(high, 108) : Math.min(127, Math.max(high + 3, 79));
+	if (black(first)) first--;
+	if (black(last)) last++;
+	const pitches = Array.from({ length: last - first + 1 }, (_, i) => i + first);
+	const whiteWidth = width / pitches.filter((p) => !black(p)).length;
+	let count = 0;
+	const keys = pitches.map((pitch) => {
+		const dark = black(pitch);
+		const w = whiteWidth * (dark ? 0.63 : 1);
+		const x = dark ? count * whiteWidth - w / 2 : count++ * whiteWidth;
+		return { pitch, dark, x, w };
+	});
+	return { first, keys, whiteWidth };
+}
+
+export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
+	const ctx = canvas.getContext('2d')!;
+	let width = 0,
+		height = 0,
+		line = 0,
+		keyHeight = 0;
+	let layout: ReturnType<typeof keyboard>;
+	let current = 0;
+	let cursor = 0;
+	function box(
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+		r: number,
+		fill: string | CanvasGradient
+	) {
+		ctx.fillStyle = fill;
+		ctx.beginPath();
+		ctx.roundRect(x, y, w, h, r);
+		ctx.fill();
+	}
+	function draw(position: number) {
+		if (!width || !height) return;
+		if (position < current) cursor = 0;
+		current = position;
+		while (cursor < notes.length && notes[cursor].end < position) cursor++;
+		const { keys, first, whiteWidth } = layout;
+		const scale = line / ahead;
+		ctx.clearRect(0, 0, width, height);
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(0, 0, width, line);
+		ctx.clip();
+
+		for (const { dark, pitch, x, w } of keys) {
+			if (dark) {
+				ctx.fillStyle = '#00000021';
+				ctx.fillRect(x, 0, w, line);
+			} else if (pitch % 12 === 0 || pitch % 12 === 5) {
+				ctx.fillStyle = pitch % 12 === 0 ? '#ffffff19' : '#ffffff09';
+				ctx.fillRect(Math.round(x), 0, 1, line);
+			}
+		}
+		ctx.font = '11px monospace';
+		ctx.textAlign = 'left';
+		for (let second = Math.floor(position) + 1; second <= position + ahead; second++) {
+			const y = Math.round(line - (second - position) * scale);
+			ctx.fillStyle = '#ffffff10';
+			ctx.fillRect(0, y, width, 1);
+			ctx.fillStyle = '#858994';
+			ctx.fillText(time(second), 10, y - 7);
+		}
+
+		const active = new Set<number>();
+		for (let i = cursor; i < notes.length; i++) {
+			const { pitch, start, end, velocity } = notes[i];
+			if (start > position + ahead) break;
+			if (end <= position) continue;
+			const key = keys[pitch - first];
+			const w = Math.max(3, key.w - 2);
+			const x = key.x + (key.w - w) / 2;
+			const bottom = line - (start - position) * scale;
+			const h = Math.max(5, (end - start) * scale - 2);
+			const y = bottom - h;
+			const tint = color(pitch);
+			const down = start <= position;
+			if (down) active.add(pitch);
+			ctx.globalAlpha = down ? 1 : 0.62 + (0.38 * velocity) / 127;
+			box(x, y, w, h, Math.min(4, w / 3), tint);
+			box(x + 1, y + 1, w - 2, Math.min(3, h - 2), 1, '#ffffff65');
+			if (w > 14 && h >= 22) {
+				ctx.font = 'bold 10px sans-serif';
+				ctx.fillStyle = '#0c191c';
+				ctx.textAlign = 'center';
+				const name = names[pitch % 12];
+				if (ctx.measureText(name).width < w - 1) ctx.fillText(name, x + w / 2, bottom - 7);
+			}
+		}
+		ctx.globalAlpha = 1;
+		const fade = ctx.createLinearGradient(0, 0, 0, line * 0.18);
+		fade.addColorStop(0, '#111317db');
+		fade.addColorStop(1, '#11131700');
+		ctx.fillStyle = fade;
+		ctx.fillRect(0, 0, width, line * 0.18);
+		ctx.restore();
+
+		ctx.fillStyle = '#08090c';
+		ctx.fillRect(0, line, width, keyHeight);
+		for (const dark of [false, true]) {
+			const h = dark ? keyHeight * 0.62 : keyHeight - 3;
+			const surface = ctx.createLinearGradient(0, line, 0, line + h);
+			surface.addColorStop(0, dark ? '#07090e' : '#888c95');
+			surface.addColorStop(0.21, dark ? '#14171e' : '#d7dae0');
+			surface.addColorStop(0.93, dark ? '#24272f' : '#fbfbf9');
+			surface.addColorStop(1, dark ? '#090a0d' : '#d4d7de');
+			for (const key of keys) {
+				if (key.dark !== dark) continue;
+				const { pitch, x, w } = key;
+				const down = active.has(pitch);
+				const top = line + (down ? 2 : 0);
+				if (dark) box(x - 1, line, w + 2, h + 3, 2, '#07090bb0');
+				box(x + 0.55, top, w - 1.1, h, 2, down ? color(pitch) : surface);
+				if (dark) box(x + 1.6, top + h - 5, w - 3.2, 2, 1, '#ffffff30');
+				if (pitch % 12 === 0 && whiteWidth > 11) {
+					ctx.fillStyle = down ? '#173322' : '#757a82';
+					ctx.font = 'bold ' + Math.min(11, whiteWidth * 0.52) + 'px sans-serif';
+					ctx.textAlign = 'center';
+					ctx.fillText('C' + (pitch / 12 - 1), x + w / 2, top + h - 9);
+				}
+			}
+		}
+		ctx.fillStyle = '#bcf879a0';
+		ctx.fillRect(0, line - 2, width, 2);
+		for (const pitch of active) {
+			const { x, w } = keys[pitch - first];
+			const glow = ctx.createRadialGradient(x + w / 2, line, 0, x + w / 2, line, w * 2);
+			glow.addColorStop(0, color(pitch));
+			glow.addColorStop(1, color(pitch) + '00');
+			ctx.fillStyle = glow;
+			ctx.fillRect(x - w * 2, line - w * 2, w * 5, w * 4);
+			box(x, line - 2, w, 3, 1.5, 'white');
+		}
+	}
+	const observer = new ResizeObserver(([entry]) => {
+		width = entry.contentRect.width;
+		height = entry.contentRect.height;
+		const ratio = Math.min(3, window.devicePixelRatio || 1);
+		canvas.width = Math.round(width * ratio);
+		canvas.height = Math.round(height * ratio);
+		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+		layout = keyboard(notes, width);
+		keyHeight = Math.round(Math.min(height * 0.32, Math.max(68, layout.whiteWidth * 5)));
+		line = height - keyHeight;
+		draw(current);
+	});
+	observer.observe(canvas);
+	return { draw, destroy: () => observer.disconnect() };
+}

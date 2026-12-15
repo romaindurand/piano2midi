@@ -43,6 +43,43 @@ try {
 			notes.slice(0, 5).map((event) => event.noteNumber),
 			[48, 64, 67, 72, 76]
 		);
+
+		await page.getByRole('link', { name: 'Ouvrir dans le lecteur' }).click();
+		const mix = page.getByRole('slider', { name: /Fondu/ });
+		await mix.waitFor();
+		assert.equal(await mix.inputValue(), '50');
+		const soundfont = page.waitForResponse((response) =>
+			response.url().endsWith('/RolandNicePiano.sf2')
+		);
+		const canvas = page.locator('canvas');
+		const before = await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+		await page.getByRole('button', { name: 'Lecture', exact: true }).click();
+		assert((await soundfont).ok());
+		const pause = page.getByRole('button', { name: 'Pause', exact: true });
+		await pause.waitFor();
+		await page.waitForFunction(
+			() =>
+				Number(
+					document.querySelector<HTMLInputElement>('[aria-label="Position de lecture"]')?.value
+				) > 0.4
+		);
+		assert.notEqual(await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), before);
+		await mix.press('Home');
+		assert.equal(await mix.inputValue(), '0');
+		await mix.press('End');
+		assert.equal(await mix.inputValue(), '100');
+		await pause.click();
+
+		// A standalone MIDI must not keep the previous recording in the mix.
+		await page.setInputFiles('input[type=file]', {
+			name: 'relecture.mid',
+			mimeType: 'audio/midi',
+			buffer: await readFile(await file.path())
+		});
+		await page.getByText('relecture', { exact: true }).waitFor();
+		assert.equal(await mix.count(), 0);
+		await page.getByRole('link', { name: 'Convertisseur' }).click();
+		await link.waitFor();
 		assert.deepEqual(unexpected, []);
 		console.log('Conversion locale vérifiée sur le prélude,', notes.length, 'notes.');
 	} finally {

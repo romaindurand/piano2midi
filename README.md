@@ -2,6 +2,14 @@
 
 Application SvelteKit en TypeScript pour transcrire du piano solo dans le navigateur. Importez un enregistrement, glissez-le dans la zone de dépôt ou utilisez le micro. Cliquez sur **Convertir en MIDI**, comparez l’original à l’aperçu au piano et téléchargez le fichier `.mid`.
 
+## Lecteur MIDI
+
+Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exemple démarre avec le bouton de lecture. Pour jouer votre propre morceau, ouvrez ou déposez un fichier `.mid` ou `.midi` de type 0 ou 1. Le lecteur regroupe les pistes, suit les changements de tempo et interprète tous les instruments au piano. Les notes turquoise correspondent au registre grave, les vertes commencent au do central.
+
+Après une conversion, choisissez **Ouvrir dans le lecteur**. Le curseur mélange l’enregistrement d’origine et le piano MIDI en temps réel. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
+
+Le résultat et l’enregistrement restent en mémoire pendant la navigation entre les deux pages. Un rechargement, la fermeture de l’onglet ou une nouvelle conversion efface ce résultat. Téléchargez le MIDI pour le conserver.
+
 ## Démarrage
 
 Avec Node.js 24 et npm, exécutez les commandes suivantes à la racine du projet.
@@ -44,4 +52,6 @@ Le dossier `build/` peut être servi à la racine d’un hébergement statique e
 ## Crédits
 
 - Transkun, Yujia Yan et contributeurs, [licence MIT](static/transkun/LICENSE). Export ONNX de Tuesday Crowd.
-- L’exemple original et le lecteur utilisent [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) d’Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Les [échantillons distribués par Tone.js](https://tonejs.github.io/audio/salamander/) ont été raccourcis, convertis en mono et réencodés, puis transposés et mixés.
+- L’exemple audio du convertisseur utilise [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) d’Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Les [échantillons distribués par Tone.js](https://tonejs.github.io/audio/salamander/) ont été raccourcis, convertis en mono et réencodés, puis transposés et mixés.
+
+- Le lecteur et l’aperçu MIDI utilisent le preset stéréo « Nice Piano » de la banque fournie `static/piano/RolandNicePiano.sf2`. Le rendu Web Audio tient compte des six plages de vélocité, des filtres et du relâchement. Le fichier est servi avec le site. Vérifiez les droits de redistribution de cette banque avant une publication publique.

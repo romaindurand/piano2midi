@@ -1,3 +1,4 @@
+import { loadPiano, soundNote } from './player/piano';
 import type { PerformanceEvent } from './transcription/decode';
 
 export const maxSeconds = 600;
@@ -37,21 +38,13 @@ export function peaks(samples: Float32Array) {
 	return heights.map((value) => Math.max(4, (100 * value) / max));
 }
 
-// Use local piano samples for auditioning a transcription. The MIDI itself
-// retains the original note lengths and both pedal controllers.
+// Short preview on the conversion page, using the same piano as the player.
 export async function playPiano(
 	context: AudioContext,
 	events: PerformanceEvent[],
 	onend: () => void
 ) {
-	const samples = await Promise.all(
-		['A1', 'C2', 'Fs2', 'C3', 'Fs3', 'C4', 'Fs4', 'C5', 'Fs5', 'C6', 'Fs6', 'C7'].map(
-			async (name) => {
-				const response = await fetch('/piano/' + name + '.mp3');
-				return context.decodeAudioData(await response.arrayBuffer());
-			}
-		)
-	);
+	const samples = await loadPiano(context);
 	if (context.state === 'closed') return;
 	const zero = context.currentTime + 0.05;
 	const sustain = events.filter((e) => e.pitch === -64);
@@ -59,21 +52,17 @@ export async function playPiano(
 	let finalNode: AudioBufferSourceNode | undefined;
 	for (const { start, end, pitch, velocity } of events) {
 		if (pitch < 0) continue;
-		const key = pitch < 34 ? 33 : Math.max(36, Math.min(96, Math.round(pitch / 6) * 6));
-		const node = context.createBufferSource();
-		node.buffer = samples[key === 33 ? 0 : 1 + (key - 36) / 6];
-		node.playbackRate.value = 2 ** ((pitch - key) / 12);
-		const gain = context.createGain();
 		const release = sustain.find((p) => p.start <= end && p.end > end)?.end ?? end;
-		gain.gain.value = 0.45 * (velocity / 127) ** 1.5;
-		gain.gain.setTargetAtTime(0, zero + release, 0.07);
-		node.connect(gain).connect(context.destination);
-		node.start(zero + start);
-		node.stop(zero + release + 0.35);
-		const finish = Math.min(release + 0.35, start + node.buffer.duration / node.playbackRate.value);
-		if (finish > last) {
-			last = finish;
-			finalNode = node;
+		const voice = soundNote(
+			context.destination,
+			samples,
+			{ pitch, start, end, velocity },
+			release,
+			zero
+		);
+		if (voice && voice.finish > last) {
+			last = voice.finish;
+			finalNode = voice.node;
 		}
 	}
 	if (finalNode) finalNode.onended = onend;

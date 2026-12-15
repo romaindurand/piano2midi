@@ -595,3 +595,36 @@ dialog p {
 		margin: 0 2px;
 	}
 }
+
+.reader-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: #eff0f2;
+	font-size: 14px;
+	text-decoration: none;
+	font-weight: 650;
+	margin-left: 36px;
+	min-height: 44px;
+}
+.reader-link:hover {
+	color: var(--lime);
+}
+@media (max-width: 680px) {
+	.bar:has(.reader-link) .privacy {
+		display: none;
+	}
+	.reader-link {
+		margin-left: auto;
+		font-size: 13px;
+		gap: 6px;
+	}
+}
+@media (max-width: 365px) {
+	.reader-link svg {
+		display: none;
+	}
+	.bar:has(.reader-link) {
+		padding-inline: 10px;
+	}
+}
