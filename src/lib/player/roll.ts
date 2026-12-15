@@ -4,7 +4,7 @@ import type { Note } from './score';
 const black = (pitch: number) => [1, 3, 6, 8, 10].includes(pitch % 12);
 const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const color = (pitch: number) => (pitch < 60 ? '#60decf' : '#bcf879');
-const ahead = 5;
+const visibleSeconds = 5;
 
 function keyboard(notes: Note[], width: number) {
 	let low = 60,
@@ -39,6 +39,8 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		keyHeight = 0;
 	let layout: ReturnType<typeof keyboard>;
 	let current = 0;
+	let rate = 1;
+	let pixelsPerSecond = 0;
 	let cursor = 0;
 	function box(
 		x: number,
@@ -53,13 +55,18 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		ctx.roundRect(x, y, w, h, r);
 		ctx.fill();
 	}
-	function draw(position: number) {
-		if (!width || !height) return;
+	function draw(position: number, speed = rate) {
 		if (position < current) cursor = 0;
 		current = position;
+		rate = speed;
+		if (!width || !height) return;
 		while (cursor < notes.length && notes[cursor].end < position) cursor++;
 		const { keys, first, whiteWidth } = layout;
+		// Five seconds of real time always occupy the entire roll. Notes and
+		// grid lines use score time, which advances more slowly at reduced speed.
+		const ahead = visibleSeconds * rate;
 		const scale = line / ahead;
+		pixelsPerSecond = scale;
 		ctx.clearRect(0, 0, width, height);
 		ctx.save();
 		ctx.beginPath();
@@ -168,5 +175,11 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		draw(current);
 	});
 	observer.observe(canvas);
-	return { draw, destroy: () => observer.disconnect() };
+	return {
+		draw,
+		get pixelsPerSecond() {
+			return pixelsPerSecond;
+		},
+		destroy: () => observer.disconnect()
+	};
 }

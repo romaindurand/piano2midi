@@ -95,8 +95,46 @@ try {
 		assert.equal(await mix.inputValue(), '0');
 		await mix.press('End');
 		assert.equal(await mix.inputValue(), '100');
+		// Dragging freezes playback until release, then resumes from the new position.
+		const bounds = await canvas.boundingBox();
+		assert(bounds);
+		const x = bounds.x + bounds.width / 2;
+		const y = bounds.y + bounds.height / 4;
+		const seconds = async () => Number(await timeline.inputValue());
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x, y + 80, { steps: 4 });
+		const held = await seconds();
+		await page.waitForTimeout(150);
+		assert.equal(await seconds(), held);
+		await page.mouse.up();
+		await page.waitForFunction(
+			(t) => document.querySelector<HTMLInputElement>('.timeline')!.valueAsNumber > t + 0.1,
+			held
+		);
 		await pause.click();
+
+		// The same wheel distance covers half as much score time at half speed.
+		await timeline.press('Home');
+		const scroll = async () => {
+			await page.mouse.move(x, y + 80);
+			await page.mouse.wheel(0, -80);
+			await page.waitForFunction(
+				() => document.querySelector<HTMLInputElement>('.timeline')!.valueAsNumber > 0
+			);
+			return seconds();
+		};
+		const half = await scroll();
+		await timeline.press('Home');
 		await page.getByRole('button', { name: 'Vitesse 50 %, revenir à 100 %' }).click();
+		const full = await scroll();
+		assert(Math.abs(full - 2 * half) < 0.03);
+		await page.mouse.down();
+		await page.mouse.move(x, y);
+		await page.waitForTimeout(120);
+		await page.mouse.up();
+		assert((await seconds()) < 0.02);
+		assert(await page.getByRole('button', { name: 'Lecture', exact: true }).isVisible());
 		assert(await page.getByRole('button', { name: 'Accélérer' }).isDisabled());
 
 		// A standalone MIDI must not keep the previous recording in the mix.

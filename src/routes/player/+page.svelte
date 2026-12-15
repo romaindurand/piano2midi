@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
 		ArrowLeft,
@@ -26,6 +26,7 @@
 	import { getSession } from '#lib/player/session.js';
 	import { readScore, type Score } from '#lib/player/score.js';
 	import { Playback } from '#lib/player/playback.js';
+	import { attachScrubber } from '#lib/player/scrub.js';
 	import { createRoll } from '#lib/player/roll.js';
 	import { example } from '#lib/player/example.js';
 
@@ -66,6 +67,8 @@
 	let playback: Playback | undefined;
 	let frame = 0;
 	let loadId = 0;
+	let scrubbing = false;
+	let scrubber: ReturnType<typeof attachScrubber> | undefined;
 	let roll: ReturnType<typeof createRoll> | undefined;
 
 	async function toggleFullscreen() {
@@ -82,7 +85,8 @@
 	}
 
 	function updateTempo() {
-		if (playing && playback) playback.play(tempo);
+		if (playing && playback && !scrubbing) playback.play(tempo);
+		else roll?.draw(position, tempo.rate);
 	}
 
 	function setSpeed(percent: number) {
@@ -91,11 +95,26 @@
 		updateTempo();
 	}
 	function draw(canvas: HTMLCanvasElement) {
-		roll = createRoll(canvas, song.score.notes);
-		return roll.destroy;
+		const view = createRoll(canvas, song.score.notes);
+		roll = view;
+		untrack(() => view.draw(position, tempo.rate));
+		const gestures = attachScrubber(canvas, scrollByPixels, () => {
+			if (scrubbing) seek(position);
+		});
+		scrubber = gestures;
+		return () => {
+			gestures.destroy();
+			view.destroy();
+		};
+	}
+
+	function cancelScrub() {
+		scrubber?.cancel();
+		scrubbing = false;
 	}
 
 	function dispose() {
+		cancelScrub();
 		if (frame) cancelAnimationFrame(frame);
 		playback?.dispose();
 		playback = undefined;
@@ -109,9 +128,8 @@
 	});
 
 	function animate() {
-		if (!playing || !playback) return;
-		position = Math.min(song.score.duration, playback.position);
-		roll?.draw(position);
+		if (!playing || !playback || scrubbing) return;
+		showPosition(playback.position, playback.rate);
 		if (position >= song.score.duration) {
 			if (!repeat) {
 				playback.stop();
@@ -119,6 +137,7 @@
 				return;
 			}
 			seek(0);
+			return;
 		}
 		frame = requestAnimationFrame(animate);
 	}
@@ -129,6 +148,7 @@
 
 	async function toggle() {
 		if (loading) return;
+		cancelScrub();
 		if (playing) {
 			cancelAnimationFrame(frame);
 			playback?.stop();
@@ -156,11 +176,9 @@
 				}
 				if (player !== playback) return;
 			}
-			if (position >= song.score.duration) position = 0;
 			levels();
-			playback.play(tempo, position);
 			playing = true;
-			frame = requestAnimationFrame(animate);
+			seek(position >= song.score.duration ? 0 : position);
 		} catch {
 			if (id !== loadId) return;
 			dispose();
@@ -168,10 +186,31 @@
 		}
 	}
 
-	function seek(seconds: number) {
+	function showPosition(seconds: number, rate: number) {
 		position = Math.max(0, Math.min(seconds, song.score.duration));
-		roll?.draw(position);
-		if (playing) playback?.play(tempo, position);
+		roll?.draw(position, rate);
+	}
+
+	function scrollByPixels(pixels: number) {
+		if (!roll?.pixelsPerSecond || loading) return false;
+		// Stop both audio tracks once and resume them together after the gesture.
+		if (!scrubbing) {
+			scrubbing = true;
+			cancelAnimationFrame(frame);
+			if (playing) playback?.stop();
+		}
+		showPosition(position + pixels / roll.pixelsPerSecond, tempo.rate);
+		return position > 0 && position < song.score.duration;
+	}
+
+	function seek(seconds: number) {
+		cancelScrub();
+		showPosition(seconds, tempo.rate);
+		if (playing && playback) {
+			cancelAnimationFrame(frame);
+			playback.play(tempo, position);
+			frame = requestAnimationFrame(animate);
+		}
 	}
 	function setMix(value: number) {
 		mix = value;
@@ -476,6 +515,7 @@
 			oninput={(event) => seek(event.currentTarget.valueAsNumber)}
 		/><canvas
 			{@attach draw}
+			title="Utilisez la molette ou faites glisser les notes pour vous déplacer dans le morceau"
 			aria-label="Clavier de piano et notes défilantes, les graves en turquoise et les aigus en vert"
 		></canvas>
 	</section>
@@ -607,7 +647,13 @@
 		border-radius: 18px;
 		box-shadow: 0 20px 70px #0002;
 	}
+	canvas:active {
+		cursor: grabbing;
+	}
 	canvas {
+		cursor: grab;
+		touch-action: pinch-zoom;
+		user-select: none;
 		display: block;
 		width: 100%;
 		height: clamp(320px, 54svh, 630px);

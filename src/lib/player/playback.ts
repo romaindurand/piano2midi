@@ -43,6 +43,13 @@ export class Playback {
 		return !audio || !!this.stretch;
 	}
 
+	// The scheduled tempo becomes audible only after the worklet lookahead.
+	get rate() {
+		return this.context.currentTime < this.when && this.previousSpeed
+			? this.previousSpeed
+			: this.speed;
+	}
+
 	get position() {
 		const elapsed = this.context.currentTime - this.when;
 		return this.offset + elapsed * (elapsed < 0 ? this.previousSpeed : this.speed);
