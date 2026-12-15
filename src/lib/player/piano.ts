@@ -53,7 +53,9 @@ export function soundNote(
 	piano: Piano,
 	{ pitch, velocity, start }: PerformanceEvent,
 	release: number,
-	zero: number
+	zero: number,
+	speed = 1,
+	notBefore = 0
 ) {
 	const context = output.context;
 	const layer = piano.find((l) => velocity >= l.low && velocity <= l.high);
@@ -67,7 +69,10 @@ export function soundNote(
 	if (!region) return;
 	const { buffer, originalPitch } = region;
 	const rate = 2 ** ((pitch - originalPitch) / 12);
-	const when = Math.max(context.currentTime, zero + start);
+	// Stretch the score, keeping the sample rate (and thus pitch) intact.
+	start /= speed;
+	release /= speed;
+	const when = Math.max(context.currentTime, notBefore, zero + start);
 	const finish = Math.min(
 		zero + release + layer.releaseSeconds,
 		zero + start + buffer.duration / rate

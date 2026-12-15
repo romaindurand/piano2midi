@@ -8,6 +8,13 @@ Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exem
 
 Après une conversion, choisissez **Ouvrir dans le lecteur**. Le curseur mélange l’enregistrement d’origine et le piano MIDI en temps réel. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
 
+Dans les commandes au-dessus des notes, **−** et **+** ajustent la vitesse de 25 à 100 % par pas de 5 points. Cliquez sur le pourcentage pour revenir à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
+
+Le ralentissement synchronise les notes, le clavier et l’audio. Le piano conserve l’accordage de ses échantillons. Pour l’enregistrement, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/main/web) fonctionne localement en WebAssembly dans un AudioWorklet (HTTPS ou localhost). À 100 % avec les formants à zéro, l’original est lu directement. Le bouton **Timbre de l’original** donne accès à deux réglages propres à ce moteur, distincts de ceux de [Complex Pro dans Ableton Live](https://www.ableton.com/en/live-manual/12/audio-clips-tempo-and-warping/#complex-and-complex-pro-mode).
+
+- **Formants** décale les résonances du son en demi-tons. Laissez ce réglage à zéro pour conserver le timbre d’origine.
+- **Enveloppe** ajuste la durée de la fenêtre d’analyse spectrale. Une fenêtre courte favorise les attaques, une fenêtre longue affine la résolution des graves. Un fort ralentissement peut produire des artefacts.
+
 Le résultat et l’enregistrement restent en mémoire pendant la navigation entre les deux pages. Un rechargement, la fermeture de l’onglet ou une nouvelle conversion efface ce résultat. Téléchargez le MIDI pour le conserver.
 
 ## Démarrage

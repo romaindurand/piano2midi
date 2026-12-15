@@ -1,5 +1,6 @@
 import { sampleRate } from '../audio';
 import { loadPiano, soundNote, type Piano } from './piano';
+import { createStretch, type Tempo } from './stretch';
 import type { Score } from './score';
 
 // Both sources use the same AudioContext clock. Seeking changes their common
@@ -13,7 +14,11 @@ export class Playback {
 	private readonly score: Score;
 	private samples: Piano = [];
 	private recording?: AudioBuffer;
-	private zero = 0;
+	private stretch?: Awaited<ReturnType<typeof createStretch>>;
+	private offset = 0;
+	private when = 0;
+	private speed = 1;
+	private previousSpeed = 0;
 	private timer?: ReturnType<typeof setInterval>;
 
 	constructor(score: Score) {
@@ -31,10 +36,16 @@ export class Playback {
 		]);
 		this.samples = samples;
 		this.recording = audio;
+		if (audio) {
+			// Native playback remains usable if the host disallows AudioWorklet.
+			this.stretch = await createStretch(this.context, audio).catch(() => undefined);
+		}
+		return !audio || !!this.stretch;
 	}
 
 	get position() {
-		return Math.max(0, this.context.currentTime - this.zero);
+		const elapsed = this.context.currentTime - this.when;
+		return this.offset + elapsed * (elapsed < 0 ? this.previousSpeed : this.speed);
 	}
 
 	setMix(midi: number, volume: number) {
@@ -49,11 +60,31 @@ export class Playback {
 		source.onended = () => this.sources.delete(source);
 	}
 
-	play(offset: number) {
-		this.stop();
-		const when = this.context.currentTime + 0.04;
-		this.zero = when - offset;
-		if (this.recording && offset < this.recording.duration) {
+	play(tempo: Tempo, seekTo?: number) {
+		const stretch = tempo.rate !== 1 || tempo.formants !== 0 ? this.stretch : undefined;
+		const now = this.context.currentTime;
+		// During a tempo change keep the old voices playing until the worklet
+		// can take over. Rapid adjustments replace the same pending change.
+		const pending = seekTo === undefined && this.when > now;
+		const lookahead = stretch ? tempo.envelope * 0.00125 + 0.01 : 0.04;
+		const when = pending ? this.when : now + lookahead;
+		const offset = seekTo ?? this.offset + (when - this.when) * this.speed;
+		if (seekTo !== undefined) {
+			this.stop();
+			this.previousSpeed = 0;
+		} else {
+			clearInterval(this.timer);
+			if (!pending) this.previousSpeed = this.speed;
+			for (const source of this.sources) source.stop(when);
+			if (!stretch) this.stretch?.stop(when);
+		}
+		this.offset = offset;
+		this.when = when;
+		this.speed = tempo.rate;
+		const zero = when - offset / tempo.rate;
+		if (stretch) {
+			void stretch.play(this.original, when, offset, tempo);
+		} else if (this.recording && offset < this.recording.duration) {
 			const source = this.context.createBufferSource();
 			source.buffer = this.recording;
 			source.connect(this.original);
@@ -66,11 +97,19 @@ export class Playback {
 		const { notes } = this.score;
 		let next = 0;
 		const schedule = () => {
-			const horizon = this.position + 1.5;
+			const horizon = this.position + 1.5 * tempo.rate;
 			while (next < notes.length && notes[next].start < horizon) {
 				const note = notes[next++];
 				if (note.release + 1 <= offset) continue;
-				const voice = soundNote(this.piano, this.samples, note, note.release, this.zero);
+				const voice = soundNote(
+					this.piano,
+					this.samples,
+					note,
+					note.release,
+					zero,
+					tempo.rate,
+					when
+				);
 				if (voice) this.track(voice.node);
 			}
 		};
@@ -80,6 +119,7 @@ export class Playback {
 
 	stop() {
 		clearInterval(this.timer);
+		this.stretch?.stop();
 		for (const source of this.sources) source.stop();
 		this.sources.clear();
 	}

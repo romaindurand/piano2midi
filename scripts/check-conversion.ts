@@ -64,11 +64,40 @@ try {
 				) > 0.4
 		);
 		assert.notEqual(await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), before);
+		const timeline = page.getByRole('slider', { name: 'Position de lecture' });
+		const slow = page.getByRole('button', { name: 'Ralentir' });
+		for (let i = 0; i < 10; i++) await slow.click();
+		await page.getByRole('button', { name: 'Vitesse 50 %, revenir à 100 %' }).waitFor();
+		await page.getByRole('button', { name: 'Plein écran', exact: true }).click();
+		await page.waitForFunction(() => document.fullscreenElement?.tagName === 'SECTION');
+		const exit = page.getByRole('button', { name: 'Quitter le plein écran' });
+		await exit.waitFor();
+		const top = await exit.boundingBox();
+		const bar = await timeline.boundingBox();
+		const roll = await canvas.boundingBox();
+		assert(top && bar && roll && top.y + top.height <= bar.y && bar.y < roll.y);
+		const ratio = await timeline.evaluate(async (input: HTMLInputElement) => {
+			const start = performance.now();
+			const position = input.valueAsNumber;
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			return ((input.valueAsNumber - position) * 1000) / (performance.now() - start);
+		});
+		assert(Math.abs(ratio - 0.5) < 0.1, 'Unexpected playback speed ' + ratio);
+		await page.getByRole('button', { name: 'Timbre de l’original' }).click();
+		await page.getByRole('slider', { name: /Formants/ }).press('ArrowRight');
+		await page.getByRole('slider', { name: /Enveloppe/ }).press('ArrowRight');
+		await page.getByRole('button', { name: 'Réinitialiser' }).click();
+		await exit.click();
+		await page.waitForFunction(() => !document.fullscreenElement);
+		await timeline.press('Home');
+		assert(Number(await timeline.inputValue()) < 0.25);
 		await mix.press('Home');
 		assert.equal(await mix.inputValue(), '0');
 		await mix.press('End');
 		assert.equal(await mix.inputValue(), '100');
 		await pause.click();
+		await page.getByRole('button', { name: 'Vitesse 50 %, revenir à 100 %' }).click();
+		assert(await page.getByRole('button', { name: 'Accélérer' }).isDisabled());
 
 		// A standalone MIDI must not keep the previous recording in the mix.
 		await page.setInputFiles('input[type=file]', {
