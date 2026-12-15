@@ -3,11 +3,14 @@
 export function attachScrubber(
 	canvas: HTMLCanvasElement,
 	move: (pixels: number) => boolean,
-	finish: () => void
+	finish: () => void,
+	tap?: (x: number, y: number) => void
 ) {
 	const controller = new AbortController();
 	const { signal } = controller;
-	let drag: { id: number; y: number; time: number; velocity: number } | undefined;
+	let drag:
+		| { id: number; x: number; y: number; time: number; velocity: number; tapping: boolean }
+		| undefined;
 	let wheelTimeout: ReturnType<typeof setTimeout> | undefined;
 	let frame = 0;
 
@@ -37,12 +40,24 @@ export function attachScrubber(
 		if (event.defaultPrevented || !event.isPrimary || event.button !== 0 || drag) return;
 		cancel();
 		canvas.setPointerCapture(event.pointerId);
-		drag = { id: event.pointerId, y: event.clientY, time: event.timeStamp, velocity: 0 };
+		drag = {
+			id: event.pointerId,
+			x: event.clientX,
+			y: event.clientY,
+			time: event.timeStamp,
+			velocity: 0,
+			tapping: !!tap
+		};
 	}
 
 	function slide(event: PointerEvent) {
 		if (!drag || drag.id !== event.pointerId) return;
 		const delta = event.clientY - drag.y;
+		if (drag.tapping) {
+			if (Math.hypot(event.clientX - drag.x, delta) < (event.pointerType === 'touch' ? 8 : 4))
+				return;
+			drag.tapping = false;
+		}
 		if (!delta) return;
 		const dt = Math.max(1, event.timeStamp - drag.time);
 		const speed = Math.max(-2, Math.min(2, delta / dt));
@@ -53,6 +68,13 @@ export function attachScrubber(
 
 	function release(event: PointerEvent) {
 		if (!drag || drag.id !== event.pointerId) return;
+		if (drag.tapping && event.type === 'pointerup') {
+			const rect = canvas.getBoundingClientRect();
+			drag = undefined;
+			tap?.(event.clientX - rect.left, event.clientY - rect.top);
+			finish();
+			return;
+		}
 		// Keep the throw short even after a fast flick (at most 65 CSS pixels).
 		const velocity = drag.velocity * 0.5;
 		const decayMs = 65;

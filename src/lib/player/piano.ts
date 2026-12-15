@@ -57,7 +57,7 @@ export function soundNote(
 	piano: Piano,
 	{ pitch, velocity, start }: PerformanceEvent,
 	release: number,
-	zero: number,
+	zero?: number,
 	speed = 1,
 	notBefore = 0
 ) {
@@ -76,7 +76,10 @@ export function soundNote(
 	// Stretch the score, keeping the sample rate (and thus pitch) intact.
 	start /= speed;
 	release /= speed;
-	const when = Math.max(context.currentTime, notBefore, zero + start);
+	// For an immediate preview, time the attack and release from the same clock reading.
+	const now = context.currentTime;
+	zero ??= now - start;
+	const when = Math.max(now, notBefore, zero + start);
 	const finish = Math.min(
 		zero + release + layer.releaseSeconds,
 		zero + start + buffer.duration / rate

@@ -1,10 +1,12 @@
 import { time } from '../audio';
 import type { Edge } from './editor';
+import { boundary, initialDivider, isLeft, keyCenter, type Divider } from './hands';
 import type { Note } from './score';
 
 const black = (pitch: number) => [1, 3, 6, 8, 10].includes(pitch % 12);
 const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
-const color = (pitch: number) => (pitch < 60 ? '#60decf' : '#bcf879');
+const color = (points: Divider, pitch: number, time: number) =>
+	isLeft(points, pitch, time) ? '#60decf' : '#bcf879';
 const visibleSeconds = 5;
 export const noteName = (pitch: number) => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
 export type Roll = ReturnType<typeof createRoll>;
@@ -25,17 +27,22 @@ function keyboard(notes: Note[], width: number) {
 	if (black(last)) last++;
 	const pitches = Array.from({ length: last - first + 1 }, (_, i) => i + first);
 	const whiteWidth = width / pitches.filter((p) => !black(p)).length;
-	let count = 0;
+	const origin = (0.5 - keyCenter(first)) * whiteWidth;
 	const keys = pitches.map((pitch) => {
 		const dark = black(pitch);
 		const w = whiteWidth * (dark ? 0.63 : 1);
-		const x = dark ? count * whiteWidth - w / 2 : count++ * whiteWidth;
-		return { pitch, dark, x, w, center: x + w / 2 };
+		const center = origin + keyCenter(pitch) * whiteWidth;
+		return { pitch, dark, x: center - w / 2, w, center };
 	});
-	return { first, keys, whiteWidth };
+	return { first, keys, whiteWidth, origin };
 }
 
-export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
+export function createRoll(
+	canvas: HTMLCanvasElement,
+	notes: Note[],
+	getDivider = () => initialDivider,
+	splitting = false
+) {
 	const ctx = canvas.getContext('2d')!;
 	let width = 0,
 		height = 0,
@@ -50,6 +57,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	let pressed: number | undefined;
 	let selected: Note | undefined;
 	let preview: Note | undefined;
+	let draftDivider: Divider | undefined;
 	const visible: { note: Note; left: number; right: number; top: number; bottom: number }[] = [];
 
 	function keyAt(x: number) {
@@ -97,7 +105,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	// Use the very rectangles drawn on this frame, in CSS pixels. The start
 	// of each note is the lower edge, nearest the keyboard.
 	function hit(x: number, y: number, touch: boolean) {
-		if (y < 0 || y >= line) return;
+		if (splitting || y < 0 || y >= line) return;
 		const contains = (pad: number, pitch?: number) =>
 			visible.findLast(
 				(b) =>
@@ -115,6 +123,56 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		let edge: Edge | undefined;
 		if (editing && Math.min(start, end) <= (touch ? 12 : 7)) edge = start < end ? 'start' : 'end';
 		return { note: box.note, edge };
+	}
+	function splitPoint(x: number, y: number) {
+		if (!splitting || !pixelsPerSecond || x < 0 || x >= width || y < 0 || y >= line) return;
+		return {
+			time: current + (line - y) / pixelsPerSecond,
+			x: (x - layout.origin) / layout.whiteWidth
+		};
+	}
+	function pointAt(x: number, y: number, touch: boolean) {
+		if (!splitPoint(x, y)) return;
+		let distance = touch ? 18 : 10;
+		let target;
+		for (const point of getDivider()) {
+			if (point.time === 0 || point.time < current) continue;
+			const dx = layout.origin + point.x * layout.whiteWidth - x;
+			const dy = line - (point.time - current) * pixelsPerSecond - y;
+			if (y + dy < 0) break;
+			const d = Math.hypot(dx, dy);
+			if (d < distance) {
+				distance = d;
+				target = { point, dx, dy };
+			}
+		}
+		return target;
+	}
+
+	function drawDivider(points: Divider, until: number) {
+		const px = (x: number) => layout.origin + x * layout.whiteWidth;
+		const py = (time: number) => line - (time - current) * pixelsPerSecond;
+		const visible = points.filter((p) => p.time >= current && p.time <= until);
+		ctx.beginPath();
+		ctx.moveTo(px(boundary(points, current)), line);
+		for (const point of visible) ctx.lineTo(px(point.x), py(point.time));
+		ctx.lineTo(px(boundary(points, until)), 0);
+		ctx.strokeStyle = '#10141bba';
+		ctx.lineWidth = 4;
+		ctx.stroke();
+		ctx.setLineDash([6, 4]);
+		ctx.strokeStyle = '#fff';
+		ctx.lineWidth = 2;
+		ctx.stroke();
+		ctx.setLineDash([]);
+		ctx.fillStyle = '#fff';
+		ctx.strokeStyle = '#171a20';
+		for (const point of visible) {
+			ctx.beginPath();
+			ctx.arc(px(point.x), py(point.time), 5, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.stroke();
+		}
 	}
 	function insertion(x: number, y: number) {
 		if (
@@ -198,8 +256,9 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		}
 
 		visible.length = 0;
-		const active = new Set<number>();
-		if (pressed !== undefined) active.add(pressed);
+		const points = draftDivider ?? getDivider();
+		const active = new Map<number, string>();
+		if (pressed !== undefined) active.set(pressed, color(points, pressed, current));
 		for (let i = cursor; i < notes.length; i++) {
 			const note = notes[i];
 			if (note.start > position + ahead) break;
@@ -211,9 +270,9 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 			const bottom = line - (start - position) * scale;
 			const h = Math.max(5, (end - start) * scale - 2);
 			const y = bottom - h;
-			const tint = color(pitch);
+			const tint = color(points, pitch, start);
 			const down = start <= position;
-			if (down) active.add(pitch);
+			if (down) active.set(pitch, tint);
 			ctx.globalAlpha = down ? 1 : 0.62 + (0.38 * velocity) / 127;
 			box(x, y, w, h, Math.min(4, w / 3), tint);
 			box(x + 1, y + 1, w - 2, Math.min(3, h - 2), 1, '#ffffff65');
@@ -248,6 +307,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		fade.addColorStop(1, '#11131700');
 		ctx.fillStyle = fade;
 		ctx.fillRect(0, 0, width, line * 0.18);
+		if (splitting) drawDivider(points, position + ahead);
 		ctx.restore();
 
 		ctx.fillStyle = '#08090c';
@@ -262,10 +322,10 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 			for (const key of keys) {
 				if (key.dark !== dark) continue;
 				const { pitch, x, w } = key;
-				const down = active.has(pitch);
+				const down = active.get(pitch);
 				const top = line + (down ? 2 : 0);
 				if (dark) box(x - 1, line, w + 2, h + 3, 2, '#07090bb0');
-				box(x + 0.55, top, w - 1.1, h, 2, down ? color(pitch) : surface);
+				box(x + 0.55, top, w - 1.1, h, 2, down ?? surface);
 				if (dark) box(x + 1.6, top + h - 5, w - 3.2, 2, 1, '#ffffff30');
 				if (pitch % 12 === 0 && whiteWidth > 11) {
 					ctx.fillStyle = down ? '#173322' : '#757a82';
@@ -277,11 +337,11 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		}
 		ctx.fillStyle = '#bcf879a0';
 		ctx.fillRect(0, line - 2, width, 2);
-		for (const pitch of active) {
+		for (const [pitch, tint] of active) {
 			const { x, w } = keys[pitch - first];
 			const glow = ctx.createRadialGradient(x + w / 2, line, 0, x + w / 2, line, w * 2);
-			glow.addColorStop(0, color(pitch));
-			glow.addColorStop(1, color(pitch) + '00');
+			glow.addColorStop(0, tint);
+			glow.addColorStop(1, tint + '00');
 			ctx.fillStyle = glow;
 			ctx.fillRect(x - w * 2, line - w * 2, w * 5, w * 4);
 			box(x, line - 2, w, 3, 1.5, 'white');
@@ -305,6 +365,12 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	observer.observe(canvas);
 	return {
 		draw,
+		splitPoint,
+		pointAt,
+		previewDivider(points?: Divider) {
+			draftDivider = points;
+			draw(current);
+		},
 		hit,
 		pianoKey,
 		glide,

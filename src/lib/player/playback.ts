@@ -64,12 +64,12 @@ export class Playback {
 		if (this.context.state === 'suspended') await this.context.resume();
 		const piano = await this.bank;
 		if (this.context.state === 'closed') return;
-		const now = this.context.currentTime;
 		if (typeof target !== 'number') {
 			// Start at the attack and release at the drawn end, without the sustain pedal.
-			soundNote(this.master, piano, target, target.end, now - target.start);
+			soundNote(this.master, piano, target, target.end);
 			return;
 		}
+		const now = this.context.currentTime;
 		const when = Math.max(now, this.nextAttack);
 		// Separate attacks delivered by one pointer event, keeping latency bounded.
 		this.nextAttack = when + 0.006 / (1 + (when - now) * 100);

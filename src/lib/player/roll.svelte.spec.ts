@@ -1,9 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { encodeMidi } from '../transcription/midi';
+import { attachDividerGestures } from './divider-gestures';
 import { MidiEditor } from './editor';
 import { attachNoteGestures } from './note-gestures';
 import { createRoll } from './roll';
 import { readScore } from './score';
+import { attachScrubber } from './scrub';
 
 it('stretches notes and second markers together while keeping the same pixel speed', async () => {
 	const canvas = document.createElement('canvas');
@@ -167,6 +169,86 @@ it('includes a restored note outside the current mobile keyboard when calculatin
 		roll.edit(true);
 		expect(roll.insertion(1, 270)?.nearest).toBe(restored);
 	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});
+
+it('projects clicks onto the same divider after scrolling or slowing down and disables note hits', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:1040px;height:500px';
+	document.body.append(canvas);
+	const roll = createRoll(
+		canvas,
+		[{ pitch: 60, velocity: 80, start: 1, end: 1.5, release: 1.5 }],
+		undefined,
+		true
+	);
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		expect(roll.hit(470, 300, false)).toBeUndefined();
+		expect(roll.splitPoint(460, 320)).toEqual({ time: 1, x: 0 });
+		expect(roll.splitPoint(470, 320)).toEqual({ time: 1, x: 0.5 });
+		expect(roll.splitPoint(470, 420)).toBeUndefined();
+		roll.draw(0.75, 0.5);
+		expect(roll.splitPoint(470, 360)).toEqual({ time: 1, x: 0.5 });
+	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});
+
+it('drags a handle in one undo step and deletes it with right click or double tap without scrubbing', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:1040px;height:500px';
+	document.body.append(canvas);
+	canvas.setPointerCapture = vi.fn();
+	const score = readScore(encodeMidi([{ pitch: 60, velocity: 80, start: 1, end: 1.5 }]));
+	const editor = new MidiEditor(score);
+	const roll = createRoll(canvas, score.notes, () => score.divider, true);
+	const handles = attachDividerGestures(canvas, roll, editor, vi.fn(), () => roll.draw(0));
+	const scroll = vi.fn(() => true);
+	const scrubber = attachScrubber(canvas, scroll, vi.fn(), handles.place);
+	function send(type: string, x: number, y: number, pointerType = 'mouse', button = 0) {
+		const { left, top } = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new PointerEvent(type, {
+				isPrimary: true,
+				cancelable: true,
+				clientX: left + x,
+				clientY: top + y,
+				pointerType,
+				button
+			})
+		);
+	}
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		send('pointerdown', 470, 320);
+		send('pointerup', 470, 320);
+		const original = score.divider;
+		expect(original).toHaveLength(2);
+		send('pointerdown', 470, 320);
+		send('pointermove', 480, 300);
+		send('pointermove', 510, 240);
+		expect(score.divider).toBe(original);
+		send('pointerup', 510, 240);
+		expect(score.divider[1]).toEqual({ x: 2.5, time: 2 });
+		editor.undo();
+		expect(score.divider).toBe(original);
+		editor.redo();
+		send('pointerdown', 510, 240, 'mouse', 2);
+		expect(score.divider).toHaveLength(1);
+		editor.undo();
+		for (let i = 0; i < 2; i++) {
+			send('pointerdown', 510, 240, 'touch');
+			send('pointerup', 510, 240, 'touch');
+			expect(score.divider).toHaveLength(2 - i);
+		}
+		expect(scroll).not.toHaveBeenCalled();
+	} finally {
+		handles.destroy();
+		scrubber.destroy();
 		roll.destroy();
 		canvas.remove();
 	}

@@ -1,5 +1,6 @@
-import { parseMidi, type MidiData, type MidiNoteOnEvent, type MidiEvent } from 'midi-file';
+import { parseMidi, type MidiData, type MidiNoteOnEvent, type MidiNoteOffEvent } from 'midi-file';
 import type { PerformanceEvent } from '../transcription/decode';
+import { readDivider, type Divider } from './hands';
 
 export type Note = PerformanceEvent & { release: number };
 type Source = {
@@ -7,10 +8,11 @@ type Source = {
 	channel: number;
 	order: number;
 	on?: MidiNoteOnEvent;
-	off?: MidiEvent;
+	off?: MidiNoteOffEvent | MidiNoteOnEvent;
 };
 type Pedal = { channel: number; start: number; end: number };
 export type Score = {
+	divider: Divider;
 	notes: Note[];
 	duration: number;
 	bytes: Uint8Array;
@@ -116,5 +118,5 @@ export function readScore(bytes: Uint8Array): Score {
 		for (const note of queue) note.end = note.release = Math.max(note.start + 0.15, seconds);
 	}
 	const duration = notes.reduce((end, note) => Math.max(end, note.release), seconds);
-	return { notes, duration, data, bytes, sources, clock, pedals };
+	return { notes, duration, data, bytes, sources, clock, pedals, divider: readDivider(tracks[0]) };
 }

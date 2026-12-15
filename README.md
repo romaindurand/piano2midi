@@ -4,7 +4,7 @@ Application SvelteKit en TypeScript pour transcrire du piano solo dans le naviga
 
 ## Lecteur MIDI
 
-Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exemple démarre avec le bouton de lecture. Pour jouer votre propre morceau, ouvrez ou déposez un fichier `.mid` ou `.midi` de type 0 ou 1. Le lecteur regroupe les pistes, suit les changements de tempo et interprète tous les instruments au piano. Les notes turquoise correspondent au registre grave, les vertes commencent au do central.
+Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exemple démarre avec le bouton de lecture. Pour jouer votre propre morceau, ouvrez ou déposez un fichier `.mid` ou `.midi` de type 0 ou 1. Le lecteur regroupe les pistes, suit les changements de tempo et interprète tous les instruments au piano. Les notes turquoise correspondent à la main gauche et les vertes à la main droite.
 
 Après une conversion, choisissez **Ouvrir dans le lecteur**. Survolez **Mix** ou touchez ce bouton pour régler le fondu vertical entre l’enregistrement d’origine et le piano MIDI. Le volume général apparaît de la même façon sur l’icône du haut-parleur. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
 
@@ -25,6 +25,14 @@ Activez le crayon **Édition** pour modifier un MIDI importé, une transcription
 - Cliquez ou touchez la note, y compris à ses extrémités, pour régler sa vélocité (volume de 1 à 127) ou la supprimer. À la souris, le clic droit supprime aussi la note directement.
 - Utilisez **Ctrl+Z** pour annuler et **Ctrl+Y** pour rétablir, ou les deux flèches à côté du crayon.
 - Une pastille et un halo verts signalent des changements depuis le dernier téléchargement. Téléchargez le MIDI pour conserver les modifications avant d’ouvrir un autre fichier ou de quitter le lecteur. L’historique reste disponible après le téléchargement.
+
+### Séparation des mains
+
+En mode **Édition**, activez les ciseaux **Séparer les mains**. La ligne part d’un point fixe entre si3 (B3) et do4 (C4) au début du morceau. Cliquez ou touchez la zone des notes pour poser des points. Ils sont reliés dans l’ordre du morceau et la ligne continue à la verticale après le dernier point.
+
+Faites glisser un point avec le bouton gauche ou au doigt pour le déplacer. Un clic droit ou deux appuis rapides sur un point le suppriment. Vous pouvez faire défiler les notes en glissant ailleurs et utiliser **Ctrl+Z** ou **Ctrl+Y** pour corriger le tracé.
+
+La main dépend de la position du centre de la note par rapport à la ligne au début de la note. Désactivez les ciseaux pour modifier les notes. Dès qu’un point a été ajouté, le téléchargement produit un MIDI de type 1 avec les pistes **Main gauche** et **Main droite** et une piste commune pour le tempo, la pédale et les autres événements. Le fichier contient aussi le tracé pour reprendre la séparation dans Piano2MIDI.
 
 Le résultat et l’enregistrement restent en mémoire pendant la navigation entre les deux pages. Un rechargement, la fermeture de l’onglet ou une nouvelle conversion efface ce résultat. Téléchargez le MIDI pour le conserver.
 

@@ -1,8 +1,18 @@
 import { writeMidi, type MidiEvent } from 'midi-file';
+import {
+	dividerEvent,
+	isDividerEvent,
+	isLeft,
+	sameDivider,
+	updateDivider,
+	type Divider,
+	type SplitPoint
+} from './hands';
 import type { Note, Score } from './score';
 
 export type Edge = 'start' | 'end';
-type Change = { note: Note; before: Note | null; after: Note | null };
+type Change =
+	{ note: Note; before: Note | null; after: Note | null } | { before: Divider; after: Divider };
 
 function equal(a: Note | null, b: Note | null) {
 	return (
@@ -16,15 +26,17 @@ export class MidiEditor {
 	private undoStack: Change[] = [];
 	private redoStack: Change[] = [];
 	private saved = new Map<Note, Note | null>();
+	private savedDivider: Divider;
 	private readonly duration: number;
 
 	constructor(readonly score: Score) {
 		this.duration = score.duration;
+		this.savedDivider = score.divider;
 	}
 
 	get status() {
 		return {
-			dirty: this.saved.size > 0,
+			dirty: this.saved.size > 0 || !sameDivider(this.savedDivider, this.score.divider),
 			undo: this.undoStack.length > 0,
 			redo: this.redoStack.length > 0,
 			count: this.score.notes.length,
@@ -34,9 +46,16 @@ export class MidiEditor {
 
 	markSaved() {
 		this.saved.clear();
+		this.savedDivider = this.score.divider;
 	}
 
-	private apply(note: Note, value: Note | null) {
+	private apply(change: Change, side: 'before' | 'after') {
+		if (!('note' in change)) {
+			this.score.divider = change[side];
+			return;
+		}
+		const note = change.note,
+			value = change[side];
 		const { notes, sources } = this.score;
 		const index = notes.indexOf(note);
 		if (!this.saved.has(note)) this.saved.set(note, index < 0 ? null : { ...note });
@@ -58,7 +77,13 @@ export class MidiEditor {
 	private commit(change: Change) {
 		this.undoStack.push(change);
 		this.redoStack = [];
-		this.apply(change.note, change.after);
+		this.apply(change, 'after');
+	}
+
+	split(point?: SplitPoint, previous?: SplitPoint) {
+		const before = this.score.divider;
+		const after = updateDivider(before, previous, point);
+		if (!sameDivider(before, after)) this.commit({ before, after });
 	}
 
 	change(note: Note, after: Note | null) {
@@ -106,14 +131,14 @@ export class MidiEditor {
 	undo() {
 		const change = this.undoStack.pop();
 		if (!change) return;
-		this.apply(change.note, change.before);
+		this.apply(change, 'before');
 		this.redoStack.push(change);
 	}
 
 	redo() {
 		const change = this.redoStack.pop();
 		if (!change) return;
-		this.apply(change.note, change.after);
+		this.apply(change, 'after');
 		this.undoStack.push(change);
 	}
 
@@ -140,6 +165,8 @@ export class MidiEditor {
 	exportMidi() {
 		const { data, clock, sources, notes, bytes } = this.score;
 		if (!this.undoStack.length) return new Uint8Array(bytes);
+		if (this.score.divider.length > 1 || data.tracks[0].some(isDividerEvent))
+			return exportHands(this.score);
 		const present = new Set(notes);
 		const events = new Map<MidiEvent, Note | null>();
 		const additions = data.tracks.map(() => ({
@@ -194,14 +221,65 @@ export class MidiEditor {
 				}
 			}
 			for (const attack of additions[index].attacks) updated.push(attack);
-			updated.sort((a, b) => a.deltaTime - b.deltaTime);
-			updated.push({
-				type: 'endOfTrack',
-				deltaTime: Math.max(tick, updated.at(-1)?.deltaTime ?? 0)
-			});
-			for (let i = updated.length - 1; i > 0; i--) updated[i].deltaTime -= updated[i - 1].deltaTime;
-			return updated;
+			return finishTrack(updated, tick);
 		});
 		return new Uint8Array(writeMidi({ header: data.header, tracks }));
 	}
+}
+
+function finishTrack(events: MidiEvent[], end: number) {
+	events.sort((a, b) => a.deltaTime - b.deltaTime);
+	events.push({ type: 'endOfTrack', deltaTime: Math.max(end, events.at(-1)?.deltaTime ?? 0) });
+	for (let i = events.length - 1; i > 0; i--) events[i].deltaTime -= events[i - 1].deltaTime;
+	return events;
+}
+
+function exportHands({ data, clock, notes, sources, divider }: Score) {
+	const conductor: MidiEvent[] = [dividerEvent(divider)];
+	const left: MidiEvent[] = [{ type: 'trackName', text: 'Main gauche', deltaTime: 0 }];
+	const right: MidiEvent[] = [{ type: 'trackName', text: 'Main droite', deltaTime: 0 }];
+	let end = 0;
+	// Keep the tempo map and channel events (including the pedal) at their
+	// original absolute ticks. A shared channel only needs each event once.
+	for (const [index, track] of data.tracks.entries()) {
+		let tick = 0;
+		for (const event of track) {
+			tick += event.deltaTime;
+			if (
+				event.type === 'noteOn' ||
+				event.type === 'noteOff' ||
+				event.type === 'endOfTrack' ||
+				(index && event.type === 'trackName') ||
+				isDividerEvent(event)
+			)
+				continue;
+			conductor.push({ ...event, deltaTime: tick });
+		}
+		end = Math.max(end, tick);
+	}
+	for (const note of notes) {
+		const track = isLeft(divider, note.pitch, note.start) ? left : right;
+		const { channel, off } = sources.get(note)!;
+		const noteNumber = note.pitch;
+		track.push(
+			{
+				type: 'noteOn',
+				channel,
+				noteNumber,
+				velocity: note.velocity,
+				deltaTime: clock.tick(note.start)
+			},
+			{
+				type: 'noteOff',
+				channel,
+				noteNumber,
+				velocity: off?.velocity ?? 0,
+				deltaTime: clock.tick(note.end)
+			}
+		);
+	}
+	const tracks = [conductor, left, right].map((track) => finishTrack(track, end));
+	return new Uint8Array(
+		writeMidi({ header: { ...data.header, format: 1, numTracks: tracks.length }, tracks })
+	);
 }

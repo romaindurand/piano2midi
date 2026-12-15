@@ -4,6 +4,7 @@
 	import {
 		ArrowLeft,
 		Pencil,
+		ScissorsLineDashed,
 		Undo2,
 		Redo2,
 		Trash2,
@@ -27,6 +28,7 @@
 	import { getSession } from '#lib/player/session.js';
 	import Mixer from '#lib/player/Mixer.svelte';
 	import { MidiEditor } from '#lib/player/editor.js';
+	import { attachDividerGestures } from '#lib/player/divider-gestures.js';
 	import { attachNoteGestures, type Selection } from '#lib/player/note-gestures.js';
 	import { readScore, type Note, type Score } from '#lib/player/score.js';
 	import { Playback } from '#lib/player/playback.js';
@@ -56,6 +58,7 @@
 	let mix = $state(50);
 	let speed = $state(100);
 	let editing = $state(false);
+	let splitting = $state(false);
 	let editor = untrack(() => new MidiEditor(song.score));
 	let status = $state.raw(editor.status);
 	let selection = $state.raw<Selection>();
@@ -103,20 +106,22 @@
 		updateTempo();
 	}
 	function draw(canvas: HTMLCanvasElement) {
-		const view = createRoll(canvas, song.score.notes);
+		const score = song.score;
+		const view = createRoll(canvas, score.notes, () => score.divider, splitting);
 		roll = view;
-		const mode = editing;
+		const mode = editing && !splitting;
 		untrack(() => {
 			view.edit(mode);
 			view.draw(position, rate);
 		});
+		function begin() {
+			closeSelection();
+			if (playing) void toggle();
+			else cancelScrub();
+		}
 		const detach = attachNoteGestures(canvas, view, mode ? editor : undefined, {
 			play: (target) => void audition(target),
-			begin() {
-				closeSelection();
-				if (playing) void toggle();
-				else cancelScrub();
-			},
+			begin,
 			select(target) {
 				selection = target;
 				velocity = target.note.velocity;
@@ -124,12 +129,21 @@
 			change,
 			refresh
 		});
-		const gestures = attachScrubber(canvas, scrollByPixels, () => {
-			if (scrubbing) seek(position);
-		});
+		const divider = splitting
+			? attachDividerGestures(canvas, view, editor, begin, refresh)
+			: undefined;
+		const gestures = attachScrubber(
+			canvas,
+			scrollByPixels,
+			() => {
+				if (scrubbing) seek(position);
+			},
+			divider?.place
+		);
 		scrubber = gestures;
 		return () => {
 			detach();
+			divider?.destroy();
 			gestures.destroy();
 			view.destroy();
 		};
@@ -283,16 +297,22 @@
 	function closeSelection() {
 		if (!selection) return;
 		selection = undefined;
-		roll?.edit(editing);
+		roll?.edit(editing && !splitting);
 	}
 	function toggleEditing() {
 		if (scrubbing) seek(position);
 		closeSelection();
+		splitting = false;
 		editing = !editing;
+	}
+	function toggleSplit() {
+		if (scrubbing) seek(position);
+		closeSelection();
+		splitting = !splitting;
 	}
 	function refresh() {
 		status = editor.status;
-		roll?.edit(editing, selection?.note);
+		roll?.edit(editing && !splitting, selection?.note);
 		if (playing || scrubbing || position > status.duration) seek(position);
 	}
 	function change(note: Note, next: Note | null) {
@@ -342,6 +362,7 @@
 			error = '';
 			selection = undefined;
 			editing = false;
+			splitting = false;
 			editor = new MidiEditor(score);
 			status = editor.status;
 			song = { name: file.name.replace(/\.midi?$/i, ''), score };
@@ -520,6 +541,15 @@
 					<Pencil size={17} /><span>Édition</span>
 				</button>
 				{#if editing}
+					<button
+						class="split"
+						aria-label="Séparer les mains"
+						aria-pressed={splitting}
+						title={splitting ? 'Revenir à l’édition des notes' : 'Séparer les mains'}
+						onclick={toggleSplit}
+					>
+						<ScissorsLineDashed size={21} />
+					</button>
 					<div class="history">
 						<button
 							aria-label="Annuler la modification"
@@ -566,10 +596,13 @@
 		<div class="stage">
 			<canvas
 				{@attach draw}
+				class={{ splitting }}
 				title={editing
 					? undefined
 					: 'Appuyez sur une note pour l’entendre. Faites glisser les notes pour avancer ou reculer, ou glissez sur le clavier pour jouer.'}
-				aria-label="Piano interactif et notes défilantes, les graves en turquoise et les aigus en vert"
+				aria-label={splitting
+					? 'Touchez la partition pour séparer les mains'
+					: 'Piano interactif et notes défilantes, main gauche en turquoise et main droite en vert'}
 			></canvas>
 			{#if selection}
 				{@const selected = selection.note}
@@ -611,9 +644,11 @@
 		<span><Piano size={16} />Roland Nice Piano</span>
 		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
 		<span class="hint">
-			{editing
-				? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
-				: 'Glissez un fichier .mid ou .midi sur la page'}
+			{splitting
+				? 'Cliquez pour placer un point · Glissez pour le déplacer · Clic droit ou double tap pour le supprimer'
+				: editing
+					? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
+					: 'Glissez un fichier .mid ou .midi sur la page'}
 		</span>
 	</div>
 	{#if dropping}<div class="drop" role="status">
@@ -743,6 +778,9 @@
 		position: relative;
 		height: clamp(320px, 54svh, 630px);
 	}
+	canvas.splitting {
+		cursor: crosshair;
+	}
 	canvas:active {
 		cursor: grabbing;
 	}
@@ -818,7 +856,13 @@
 		border: 1px solid #44474d;
 		border-radius: 9px;
 	}
-	.edit[aria-pressed='true'] {
+	.controls .split {
+		width: 36px;
+		border: 1px solid transparent;
+		border-radius: 9px;
+	}
+	.edit[aria-pressed='true'],
+	.split[aria-pressed='true'] {
 		border-color: #bef87877;
 		background: #bef87817;
 		color: var(--lime);
