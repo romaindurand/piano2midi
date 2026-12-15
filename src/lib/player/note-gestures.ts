@@ -59,6 +59,10 @@ export function attachNoteGestures(
 	function down(event: PointerEvent) {
 		if (!event.isPrimary || press) return;
 		const start = point(event);
+		if (roll.onPedalKey(start)) {
+			event.preventDefault();
+			return;
+		}
 		const pitch = roll.pianoKey(start);
 		if (pitch !== undefined && event.button === 0) {
 			// Claim the entire gesture before the scrubber sees the press.
@@ -93,6 +97,10 @@ export function attachNoteGestures(
 		if (!press) {
 			if (event.buttons) return;
 			const at = point(event);
+			if (roll.onPedalKey(at)) {
+				canvas.style.cursor = 'default';
+				return;
+			}
 			const target = hit(event, at);
 			canvas.style.cursor = target?.edge
 				? 'ns-resize'

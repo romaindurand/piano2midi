@@ -1,7 +1,8 @@
 import { time } from '../audio';
 import type { Edge } from './editor';
 import { boundary, initialDivider, isLeft, keyCenter, type Divider } from './hands';
-import type { Note } from './score';
+import { drawPedals, drawPedalKey, pedalModes, sustainSpans, type PedalMode } from './pedal';
+import type { Note, Score } from './score';
 
 const black = (pitch: number) => [1, 3, 6, 8, 10].includes(pitch % 12);
 const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
@@ -12,7 +13,7 @@ export const noteName = (pitch: number) => names[pitch % 12] + (Math.floor(pitch
 export type Roll = ReturnType<typeof createRoll>;
 export type Point = { x: number; y: number };
 
-function keyboard(notes: Note[], width: number) {
+function keyboardRange(notes: Note[], width: number) {
 	let low = 60,
 		high = 64;
 	for (const note of notes) {
@@ -26,7 +27,16 @@ function keyboard(notes: Note[], width: number) {
 	if (black(first)) first--;
 	if (black(last)) last++;
 	const pitches = Array.from({ length: last - first + 1 }, (_, i) => i + first);
-	const whiteWidth = width / pitches.filter((p) => !black(p)).length;
+	const whites = pitches.filter((p) => !black(p)).length;
+	return { first, pitches, whites };
+}
+
+function keyboard(
+	{ first, pitches, whites }: ReturnType<typeof keyboardRange>,
+	width: number,
+	column: number
+) {
+	const whiteWidth = width / (whites + column);
 	const origin = (0.5 - keyCenter(first)) * whiteWidth;
 	const keys = pitches.map((pitch) => {
 		const dark = black(pitch);
@@ -34,14 +44,25 @@ function keyboard(notes: Note[], width: number) {
 		const center = origin + keyCenter(pitch) * whiteWidth;
 		return { pitch, dark, x: center - w / 2, w, center };
 	});
-	return { first, keys, whiteWidth, origin };
+	return { first, keys, whiteWidth, origin, pianoWidth: width - whiteWidth * column, whites };
 }
+
+type RollOptions = {
+	getDivider?: () => Divider;
+	splitting?: boolean;
+	pedals?: Score['pedals'];
+	pedalMode?: PedalMode;
+};
 
 export function createRoll(
 	canvas: HTMLCanvasElement,
 	notes: Note[],
-	getDivider = () => initialDivider,
-	splitting = false
+	{
+		getDivider = () => initialDivider,
+		splitting = false,
+		pedals = [],
+		pedalMode = 'off'
+	}: RollOptions = {}
 ) {
 	const ctx = canvas.getContext('2d')!;
 	let width = 0,
@@ -49,6 +70,10 @@ export function createRoll(
 		line = 0,
 		keyHeight = 0;
 	let layout: ReturnType<typeof keyboard>;
+	let range: ReturnType<typeof keyboardRange>;
+	const spans = sustainSpans(pedals);
+	let pedalProgress: number = pedalModes[pedalMode];
+	let pedalFrame = 0;
 	let current = 0;
 	let rate = 1;
 	let pixelsPerSecond = 0;
@@ -69,7 +94,7 @@ export function createRoll(
 	}
 
 	function pianoKey({ x, y }: Point) {
-		if (x < 0 || x >= width || y < line || y >= height) return;
+		if (!layout || x < 0 || x >= layout.pianoWidth || y < line || y >= height) return;
 		const covers = (key: (typeof layout.keys)[number]) => x >= key.x && x < key.x + key.w;
 		if (y < line + blackHeight()) {
 			const dark = layout.keys.find((key) => key.dark && covers(key));
@@ -105,7 +130,7 @@ export function createRoll(
 	// Use the very rectangles drawn on this frame, in CSS pixels. The start
 	// of each note is the lower edge, nearest the keyboard.
 	function hit(x: number, y: number, touch: boolean) {
-		if (splitting || y < 0 || y >= line) return;
+		if (splitting || y < 0 || y >= line || x < 0 || x >= layout.pianoWidth) return;
 		const contains = (pad: number, pitch?: number) =>
 			visible.findLast(
 				(b) =>
@@ -125,7 +150,8 @@ export function createRoll(
 		return { note: box.note, edge };
 	}
 	function splitPoint(x: number, y: number) {
-		if (!splitting || !pixelsPerSecond || x < 0 || x >= width || y < 0 || y >= line) return;
+		if (!splitting || !pixelsPerSecond || x < 0 || x >= layout.pianoWidth || y < 0 || y >= line)
+			return;
 		return {
 			time: current + (line - y) / pixelsPerSecond,
 			x: (x - layout.origin) / layout.whiteWidth
@@ -179,7 +205,7 @@ export function createRoll(
 			!editing ||
 			!pixelsPerSecond ||
 			x < 0 ||
-			x >= width ||
+			x >= layout.pianoWidth ||
 			y < 0 ||
 			y >= line ||
 			hit(x, y, false)
@@ -224,7 +250,7 @@ export function createRoll(
 		rate = speed;
 		if (!width || !height) return;
 		while (cursor < notes.length && notes[cursor].end < position) cursor++;
-		const { keys, first, whiteWidth } = layout;
+		const { keys, first, whiteWidth, pianoWidth } = layout;
 		// Five seconds of real time always occupy the entire roll. Notes and
 		// grid lines use score time, which advances more slowly at reduced speed.
 		const ahead = visibleSeconds * rate;
@@ -234,6 +260,21 @@ export function createRoll(
 		ctx.save();
 		ctx.beginPath();
 		ctx.rect(0, 0, width, line);
+		ctx.clip();
+		const pedalDown =
+			pedalProgress > 0 &&
+			drawPedals(
+				ctx,
+				spans,
+				position,
+				scale,
+				line,
+				pianoWidth,
+				whiteWidth,
+				Math.max(0, pedalProgress - 1)
+			);
+		ctx.beginPath();
+		ctx.rect(0, 0, pianoWidth, line);
 		ctx.clip();
 
 		for (const { dark, pitch, x, w } of keys) {
@@ -250,7 +291,7 @@ export function createRoll(
 		for (let second = Math.floor(position) + 1; second <= position + ahead; second++) {
 			const y = Math.round(line - (second - position) * scale);
 			ctx.fillStyle = '#ffffff10';
-			ctx.fillRect(0, y, width, 1);
+			ctx.fillRect(0, y, pianoWidth, 1);
 			ctx.fillStyle = '#858994';
 			ctx.fillText(time(second), 10, y - 7);
 		}
@@ -336,7 +377,7 @@ export function createRoll(
 			}
 		}
 		ctx.fillStyle = '#bcf879a0';
-		ctx.fillRect(0, line - 2, width, 2);
+		ctx.fillRect(0, line - 2, pianoWidth, 2);
 		for (const [pitch, tint] of active) {
 			const { x, w } = keys[pitch - first];
 			const glow = ctx.createRadialGradient(x + w / 2, line, 0, x + w / 2, line, w * 2);
@@ -346,11 +387,34 @@ export function createRoll(
 			ctx.fillRect(x - w * 2, line - w * 2, w * 5, w * 4);
 			box(x, line - 2, w, 3, 1.5, 'white');
 		}
+		if (pedalProgress > 0) drawPedalKey(ctx, pianoWidth, whiteWidth, line, keyHeight, pedalDown);
 	}
 	function layoutKeyboard() {
-		layout = keyboard(notes, width);
-		keyHeight = Math.round(Math.min(height * 0.32, Math.max(68, layout.whiteWidth * 5)));
+		range = keyboardRange(notes, width);
+		layout = keyboard(range, width, Math.min(1, pedalProgress));
+		// Revealing the column should not move the time grid vertically.
+		keyHeight = Math.round(Math.min(height * 0.32, Math.max(68, (width / layout.whites) * 5)));
 		line = height - keyHeight;
+	}
+	function setPedalMode(mode: PedalMode) {
+		cancelAnimationFrame(pedalFrame);
+		const from = pedalProgress;
+		const to = pedalModes[mode];
+		const start = performance.now();
+		const duration = matchMedia('(prefers-reduced-motion: reduce)').matches
+			? 0
+			: 280 * Math.abs(to - from);
+		const animate = (now: number) => {
+			const t = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1;
+			const previous = pedalProgress;
+			// 0..1 slides the column in, 1..2 expands its background to the left.
+			pedalProgress = t === 1 ? to : from + (to - from) * t * t * (3 - 2 * t);
+			if (range && (previous < 1 || pedalProgress < 1))
+				layout = keyboard(range, width, Math.min(1, pedalProgress));
+			draw(current);
+			if (t < 1) pedalFrame = requestAnimationFrame(animate);
+		};
+		animate(start);
 	}
 	const observer = new ResizeObserver(([entry]) => {
 		width = entry.contentRect.width;
@@ -365,6 +429,7 @@ export function createRoll(
 	observer.observe(canvas);
 	return {
 		draw,
+		setPedalMode,
 		splitPoint,
 		pointAt,
 		previewDivider(points?: Divider) {
@@ -373,6 +438,9 @@ export function createRoll(
 		},
 		hit,
 		pianoKey,
+		onPedalKey({ x, y }: Point) {
+			return layout && x >= layout.pianoWidth && x < width && y >= line && y < height;
+		},
 		glide,
 		press(pitch?: number) {
 			pressed = pitch;
@@ -392,6 +460,9 @@ export function createRoll(
 		get pixelsPerSecond() {
 			return pixelsPerSecond;
 		},
-		destroy: () => observer.disconnect()
+		destroy() {
+			cancelAnimationFrame(pedalFrame);
+			observer.disconnect();
+		}
 	};
 }

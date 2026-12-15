@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import {
 		ArrowLeft,
+		ChevronDown,
 		Pencil,
 		ScissorsLineDashed,
 		Undo2,
@@ -32,6 +33,7 @@
 	import { attachNoteGestures, type Selection } from '#lib/player/note-gestures.js';
 	import { readScore, type Note, type Score } from '#lib/player/score.js';
 	import { Playback } from '#lib/player/playback.js';
+	import type { PedalMode } from '#lib/player/pedal.js';
 	import { loadPiano, type Piano as PianoBank } from '#lib/player/piano.js';
 	import { attachScrubber } from '#lib/player/scrub.js';
 	import { createRoll, noteName } from '#lib/player/roll.js';
@@ -57,6 +59,7 @@
 
 	let mix = $state(50);
 	let speed = $state(100);
+	let pedalMode = $state<PedalMode>('off');
 	let editing = $state(false);
 	let splitting = $state(false);
 	let editor = untrack(() => new MidiEditor(song.score));
@@ -105,9 +108,18 @@
 		speed = percent;
 		updateTempo();
 	}
+	function setPedalMode(mode: PedalMode) {
+		pedalMode = mode;
+		roll?.setPedalMode(mode);
+	}
 	function draw(canvas: HTMLCanvasElement) {
 		const score = song.score;
-		const view = createRoll(canvas, score.notes, () => score.divider, splitting);
+		const view = createRoll(canvas, score.notes, {
+			getDivider: () => score.divider,
+			splitting,
+			pedals: score.pedals,
+			pedalMode: untrack(() => pedalMode)
+		});
 		roll = view;
 		const mode = editing && !splitting;
 		untrack(() => {
@@ -339,7 +351,13 @@
 			}
 			return;
 		}
-		if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement)
+		if (
+			event.altKey ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.target instanceof HTMLInputElement ||
+			event.target instanceof HTMLSelectElement
+		)
 			return;
 		if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
 			event.preventDefault();
@@ -531,6 +549,35 @@
 			</div>
 
 			<div class="tools">
+				<label class="pedal" data-mode={pedalMode} title="Affichage de la pédale de sustain">
+					<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+						<rect
+							x="1.5"
+							y="2.5"
+							width="17"
+							height="15"
+							rx="2.5"
+							stroke="currentColor"
+							stroke-width="1.5"
+						/>
+						<path d="M13.5 3v14" stroke="currentColor" stroke-width="1.5" />
+						<rect x="15" y="5" width="2" height="7" rx="1" fill="currentColor" />
+						{#if pedalMode === 'extended'}<path
+								d="M3 5h10v7H3z"
+								fill="currentColor"
+								opacity=".45"
+							/>{/if}
+					</svg>
+					<span>Pédale</span>
+					<ChevronDown size={14} />
+					<select aria-label="Affichage de la pédale" bind:value={() => pedalMode, setPedalMode}>
+						<optgroup label="Pédale de sustain">
+							<option value="off">Désactivé</option>
+							<option value="discreet">Discret</option>
+							<option value="extended">Étendu</option>
+						</optgroup>
+					</select>
+				</label>
 				<button
 					class="edit"
 					aria-label="Mode édition"
@@ -641,8 +688,11 @@
 		</div>
 	</section>
 	<div class="details">
-		<span><Piano size={16} />Roland Nice Piano</span>
+		<span class="instrument-name"><Piano size={16} />Roland Nice Piano</span>
 		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
+		{#if pedalMode !== 'off' && !song.score.pedals.length}
+			<span class="no-pedal" role="status">Aucun appui de pédale dans ce MIDI</span>
+		{/if}
 		<span class="hint">
 			{splitting
 				? 'Cliquez pour placer un point · Glissez pour le déplacer · Clic droit ou double tap pour le supprimer'
@@ -848,6 +898,33 @@
 		gap: 14px;
 		margin-left: auto;
 	}
+	.pedal {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		height: 36px;
+		font-size: 13px;
+		font-weight: 650;
+		border-radius: 8px;
+	}
+	.pedal:not([data-mode='off']),
+	.pedal:hover {
+		color: #ffb65c;
+	}
+	.pedal:has(select:focus-visible) {
+		outline: 2px solid var(--lime);
+		outline-offset: 3px;
+	}
+	.pedal select {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		cursor: pointer;
+	}
 	.controls .edit {
 		gap: 7px;
 		width: auto;
@@ -1011,6 +1088,12 @@
 	.details .hint {
 		margin-left: auto;
 	}
+	.no-pedal {
+		color: #ffbf78;
+	}
+	.details:has(.no-pedal) .hint {
+		display: none;
+	}
 	.error {
 		color: #ffb5a4;
 		padding: 12px 18px;
@@ -1047,7 +1130,7 @@
 			gap: 9px;
 		}
 	}
-	@media (max-width: 940px) {
+	@media (max-width: 1000px) {
 		.controls .edit {
 			padding: 0;
 			width: 36px;
@@ -1059,7 +1142,7 @@
 			width: calc(100% - 36px);
 		}
 	}
-	@media (max-width: 810px) {
+	@media (max-width: 870px) {
 		.controls {
 			display: grid;
 			grid-template-columns: auto auto auto 1fr auto;
@@ -1138,6 +1221,16 @@
 		.details {
 			font-size: 12px;
 			justify-content: space-between;
+		}
+	}
+	@media (min-width: 871px) and (max-width: 1000px), (max-width: 419px) {
+		.pedal span {
+			display: none;
+		}
+	}
+	@media (max-width: 560px) {
+		.details:has(.no-pedal) .instrument-name {
+			display: none;
 		}
 	}
 	@media (max-width: 380px) {

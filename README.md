@@ -8,6 +8,8 @@ Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exem
 
 Après une conversion, choisissez **Ouvrir dans le lecteur**. Survolez **Mix** ou touchez ce bouton pour régler le fondu vertical entre l’enregistrement d’origine et le piano MIDI. Le volume général apparaît de la même façon sur l’icône du haut-parleur. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
 
+Le menu **Pédale** affiche les appuis de sustain du MIDI (CC64). L’affichage est désactivé par défaut. En mode **Discret**, les appuis défilent en ambre dans une colonne à droite du clavier. En mode **Étendu**, une bande translucide se prolonge sous les notes pendant chaque appui. Ces réglages ne changent ni le son ni le fichier exporté. L’exemple « Éclats d’aube » comporte des appuis de pédale.
+
 Dans les commandes au-dessus des notes, **−** et **+** ajustent la vitesse de 25 à 100 % par pas de 5 points. Cliquez sur le pourcentage pour revenir à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
 
 Appuyez sur une note pour l’entendre avec sa durée et sa vélocité MIDI, même si vous relâchez immédiatement. Cela fonctionne aussi sur ses extrémités en mode édition. Sur le clavier, la durée de l’appui détermine celle du son. Maintenez le bouton de la souris ou le doigt appuyé et glissez sur les touches pour faire un glissando. Le volume général contrôle ces sons, indépendamment du réglage **Mix**.

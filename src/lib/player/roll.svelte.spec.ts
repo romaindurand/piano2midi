@@ -178,12 +178,9 @@ it('projects clicks onto the same divider after scrolling or slowing down and di
 	const canvas = document.createElement('canvas');
 	canvas.style.cssText = 'width:1040px;height:500px';
 	document.body.append(canvas);
-	const roll = createRoll(
-		canvas,
-		[{ pitch: 60, velocity: 80, start: 1, end: 1.5, release: 1.5 }],
-		undefined,
-		true
-	);
+	const roll = createRoll(canvas, [{ pitch: 60, velocity: 80, start: 1, end: 1.5, release: 1.5 }], {
+		splitting: true
+	});
 	try {
 		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
 		expect(roll.hit(470, 300, false)).toBeUndefined();
@@ -205,7 +202,10 @@ it('drags a handle in one undo step and deletes it with right click or double ta
 	canvas.setPointerCapture = vi.fn();
 	const score = readScore(encodeMidi([{ pitch: 60, velocity: 80, start: 1, end: 1.5 }]));
 	const editor = new MidiEditor(score);
-	const roll = createRoll(canvas, score.notes, () => score.divider, true);
+	const roll = createRoll(canvas, score.notes, {
+		getDivider: () => score.divider,
+		splitting: true
+	});
 	const handles = attachDividerGestures(canvas, roll, editor, vi.fn(), () => roll.draw(0));
 	const scroll = vi.fn(() => true);
 	const scrubber = attachScrubber(canvas, scroll, vi.fn(), handles.place);

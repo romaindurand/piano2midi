@@ -23,6 +23,8 @@ export function example(): Score {
 	}
 	chords.forEach((chord, i) => {
 		const bar = i * 4;
+		// Lift the sustain pedal just before the harmony changes.
+		add(-64, bar + 0.1, 3.65, 127);
 		add(chord[0], bar, 2.85, 87);
 		add(chord[1], bar + 1, 1.35, 76);
 		add(chord[2], bar + 2, 1.8, 73);
