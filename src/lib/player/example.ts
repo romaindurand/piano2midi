@@ -1,8 +1,10 @@
-import type { Note, Score } from './score';
+import { encodeMidi } from '../transcription/midi';
+import type { PerformanceEvent } from '../transcription/decode';
+import { readScore, type Score } from './score';
 
 // A short study in broken chords, playable without downloading a MIDI file.
 export function example(): Score {
-	const notes: Note[] = [];
+	const notes: PerformanceEvent[] = [];
 	const chords = [
 		[41, 48, 57, 65, 69, 72, 76],
 		[36, 43, 52, 64, 67, 72, 79],
@@ -17,7 +19,7 @@ export function example(): Score {
 	function add(pitch: number, at: number, length: number, velocity: number) {
 		const start = 0.25 + at * beat;
 		const end = start + length * beat;
-		notes.push({ pitch, start, end, velocity, release: end + 0.1 });
+		notes.push({ pitch, start, end, velocity });
 	}
 	chords.forEach((chord, i) => {
 		const bar = i * 4;
@@ -30,5 +32,7 @@ export function example(): Score {
 		);
 	});
 	[36, 48, 55, 64, 67, 72].forEach((pitch, i) => add(pitch, 32 + i * 0.05, 3, 76));
-	return { notes: notes.sort((a, b) => a.start - b.start), duration: 23 };
+	const score = readScore(encodeMidi(notes));
+	score.duration = 23;
+	return score;
 }

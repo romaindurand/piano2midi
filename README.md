@@ -6,16 +6,22 @@ Application SvelteKit en TypeScript pour transcrire du piano solo dans le naviga
 
 Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exemple démarre avec le bouton de lecture. Pour jouer votre propre morceau, ouvrez ou déposez un fichier `.mid` ou `.midi` de type 0 ou 1. Le lecteur regroupe les pistes, suit les changements de tempo et interprète tous les instruments au piano. Les notes turquoise correspondent au registre grave, les vertes commencent au do central.
 
-Après une conversion, choisissez **Ouvrir dans le lecteur**. Le curseur mélange l’enregistrement d’origine et le piano MIDI en temps réel. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
+Après une conversion, choisissez **Ouvrir dans le lecteur**. Survolez **Mix** ou touchez ce bouton pour régler le fondu vertical entre l’enregistrement d’origine et le piano MIDI. Le volume général apparaît de la même façon sur l’icône du haut-parleur. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
 
 Dans les commandes au-dessus des notes, **−** et **+** ajustent la vitesse de 25 à 100 % par pas de 5 points. Cliquez sur le pourcentage pour revenir à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
 
 Sur les notes, tournez la molette vers le haut ou tirez les notes vers le bas pour avancer. Inversez le geste pour revenir en arrière. Un glissement rapide se prolonge brièvement. Immobilisez le pointeur avant de le relâcher pour vous arrêter précisément. Si la lecture était en cours, elle reprend à la nouvelle position.
 
-La vitesse de défilement à l’écran reste constante. À 50 %, chaque note et l’espace entre deux repères de seconde occupent deux fois plus de hauteur. Le ralentissement synchronise les notes, le clavier et l’audio. Le piano conserve l’accordage de ses échantillons. Pour l’enregistrement, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/main/web) fonctionne localement en WebAssembly dans un AudioWorklet (HTTPS ou localhost). À 100 % avec les formants à zéro, l’original est lu directement. Le bouton **Timbre de l’original** donne accès à deux réglages propres à ce moteur, distincts de ceux de [Complex Pro dans Ableton Live](https://www.ableton.com/en/live-manual/12/audio-clips-tempo-and-warping/#complex-and-complex-pro-mode).
+La vitesse de défilement à l’écran reste constante. À 50 %, chaque note et l’espace entre deux repères de seconde occupent deux fois plus de hauteur. Le ralentissement synchronise les notes, le clavier et l’audio. Le piano conserve l’accordage de ses échantillons. Pour l’enregistrement, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/main/web) fonctionne localement en WebAssembly dans un AudioWorklet (HTTPS ou localhost). À 100 %, le lecteur joue directement l’original.
 
-- **Formants** décale les résonances du son en demi-tons. Laissez ce réglage à zéro pour conserver le timbre d’origine.
-- **Enveloppe** ajuste la durée de la fenêtre d’analyse spectrale. Une fenêtre courte favorise les attaques, une fenêtre longue affine la résolution des graves. Un fort ralentissement peut produire des artefacts.
+### Édition du MIDI
+
+Activez le crayon **Édition** pour modifier un MIDI importé, une transcription ou l’exemple. La sélection d’une note met la lecture en pause.
+
+- Tirez le bord inférieur d’une note pour déplacer son début, ou le bord supérieur pour déplacer sa fin. Les points sont calés sur les ticks du fichier MIDI.
+- Cliquez ou touchez la note, y compris à ses extrémités, pour régler sa vélocité (volume de 1 à 127) ou la supprimer. À la souris, le clic droit supprime aussi la note directement.
+- Utilisez **Ctrl+Z** pour annuler et **Ctrl+Y** pour rétablir, ou les deux flèches à côté du crayon.
+- Une pastille et un halo verts signalent des changements depuis le dernier téléchargement. Téléchargez le MIDI pour conserver les modifications avant d’ouvrir un autre fichier ou de quitter le lecteur. L’historique reste disponible après le téléchargement.
 
 Le résultat et l’enregistrement restent en mémoire pendant la navigation entre les deux pages. Un rechargement, la fermeture de l’onglet ou une nouvelle conversion efface ce résultat. Téléchargez le MIDI pour le conserver.
 

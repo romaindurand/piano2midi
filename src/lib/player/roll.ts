@@ -1,10 +1,13 @@
 import { time } from '../audio';
+import type { Edge } from './editor';
 import type { Note } from './score';
 
 const black = (pitch: number) => [1, 3, 6, 8, 10].includes(pitch % 12);
 const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const color = (pitch: number) => (pitch < 60 ? '#60decf' : '#bcf879');
 const visibleSeconds = 5;
+export const noteName = (pitch: number) => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
+export type Roll = ReturnType<typeof createRoll>;
 
 function keyboard(notes: Note[], width: number) {
 	let low = 60,
@@ -42,6 +45,27 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	let rate = 1;
 	let pixelsPerSecond = 0;
 	let cursor = 0;
+	let editing = false;
+	let selected: Note | undefined;
+	let preview: Note | undefined;
+	const visible: { note: Note; left: number; right: number; top: number; bottom: number }[] = [];
+
+	// Use the very rectangles drawn on this frame, in CSS pixels. The start
+	// of each note is the lower edge, nearest the keyboard.
+	function hit(x: number, y: number, touch: boolean) {
+		if (!editing || y < 0 || y >= line) return;
+		const contains = (pad: number) =>
+			visible.findLast(
+				(b) => x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad
+			);
+		const box = contains(0) ?? contains(touch ? 5 : 1);
+		if (!box) return;
+		const start = Math.abs(y - box.bottom),
+			end = Math.abs(y - box.top);
+		let edge: Edge | undefined;
+		if (Math.min(start, end) <= (touch ? 12 : 7)) edge = start < end ? 'start' : 'end';
+		return { note: box.note, edge };
+	}
 	function box(
 		x: number,
 		y: number,
@@ -92,10 +116,12 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 			ctx.fillText(time(second), 10, y - 7);
 		}
 
+		visible.length = 0;
 		const active = new Set<number>();
 		for (let i = cursor; i < notes.length; i++) {
-			const { pitch, start, end, velocity } = notes[i];
-			if (start > position + ahead) break;
+			const note = notes[i];
+			if (note.start > position + ahead) break;
+			const { pitch, start, end, velocity } = note === selected && preview ? preview : note;
 			if (end <= position) continue;
 			const key = keys[pitch - first];
 			const w = Math.max(3, key.w - 2);
@@ -109,12 +135,29 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 			ctx.globalAlpha = down ? 1 : 0.62 + (0.38 * velocity) / 127;
 			box(x, y, w, h, Math.min(4, w / 3), tint);
 			box(x + 1, y + 1, w - 2, Math.min(3, h - 2), 1, '#ffffff65');
-			if (w > 14 && h >= 22) {
+			if (editing) {
+				visible.push({ note, left: x, right: x + w, top: y, bottom });
+				if (note === selected) {
+					ctx.strokeStyle = '#fff';
+					ctx.lineWidth = 2;
+					ctx.beginPath();
+					ctx.roundRect(x - 1, y - 1, w + 2, h + 2, 4);
+					ctx.stroke();
+				}
+				if (h >= 12) {
+					const grip = Math.min(10, w * 0.65);
+					for (const edge of [y + 3, bottom - 4]) {
+						box(x + (w - grip) / 2, edge, grip, 1.5, 0.75, '#15212999');
+					}
+				}
+			}
+			if (w > 14 && h >= (editing ? 29 : 22)) {
 				ctx.font = 'bold 10px sans-serif';
 				ctx.fillStyle = '#0c191c';
 				ctx.textAlign = 'center';
 				const name = names[pitch % 12];
-				if (ctx.measureText(name).width < w - 1) ctx.fillText(name, x + w / 2, bottom - 7);
+				if (ctx.measureText(name).width < w - 1)
+					ctx.fillText(name, x + w / 2, bottom - (editing ? 10 : 7));
 			}
 		}
 		ctx.globalAlpha = 1;
@@ -177,6 +220,14 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	observer.observe(canvas);
 	return {
 		draw,
+		hit,
+		edit(enabled: boolean, note?: Note, draft?: Note) {
+			editing = enabled;
+			selected = note;
+			preview = draft;
+			cursor = 0;
+			draw(current);
+		},
 		get pixelsPerSecond() {
 			return pixelsPerSecond;
 		},

@@ -9,7 +9,7 @@ it('keeps A4 at 440 Hz while doubling the duration and respecting the requested 
 	for (let i = rate * 0.4; i < rate * 0.9; i++) data[i] = Math.sin((2 * Math.PI * 440 * i) / rate);
 	const stretch = await createStretch(context, original);
 	// The sound should be audible from 0.6 to 1.6 seconds.
-	await stretch.play(context.destination, 0.2, 0.2, { rate: 0.5, formants: 0, envelope: 96 });
+	await stretch.play(context.destination, 0.2, 0.2, 0.5);
 	const rendered = (await context.startRendering()).getChannelData(0);
 	let crossings = 0;
 	for (let i = rate * 0.8; i < rate * 1.3; i++)

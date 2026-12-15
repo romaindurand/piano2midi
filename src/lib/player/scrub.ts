@@ -20,7 +20,7 @@ export function attachScrubber(
 	}
 
 	function wheel(event: WheelEvent) {
-		if (drag || event.ctrlKey || event.metaKey || !event.deltaY) return;
+		if (event.defaultPrevented || drag || event.ctrlKey || event.metaKey || !event.deltaY) return;
 		event.preventDefault();
 		cancel();
 		const unit =
@@ -34,7 +34,7 @@ export function attachScrubber(
 	}
 
 	function down(event: PointerEvent) {
-		if (!event.isPrimary || event.button !== 0 || drag) return;
+		if (event.defaultPrevented || !event.isPrimary || event.button !== 0 || drag) return;
 		cancel();
 		canvas.setPointerCapture(event.pointerId);
 		drag = { id: event.pointerId, y: event.clientY, time: event.timeStamp, velocity: 0 };

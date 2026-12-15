@@ -1,0 +1,97 @@
+import type { Edge, MidiEditor } from './editor';
+import type { Roll } from './roll';
+import type { Note } from './score';
+
+export type Selection = { note: Note; x: number; y: number };
+
+type Handlers = {
+	begin: () => void;
+	select: (selection: Selection) => void;
+	change: (note: Note, next: Note | null) => void;
+};
+
+export function attachNoteGestures(
+	canvas: HTMLCanvasElement,
+	roll: Roll,
+	editor: MidiEditor,
+	handlers: Handlers
+) {
+	const controller = new AbortController();
+	const { signal } = controller;
+	let drag: { id: number; x: number; y: number; note: Note; edge?: Edge; draft?: Note } | undefined;
+
+	function hit(event: PointerEvent) {
+		const rect = canvas.getBoundingClientRect();
+		return roll.hit(
+			event.clientX - rect.left,
+			event.clientY - rect.top,
+			event.pointerType === 'touch'
+		);
+	}
+
+	function down(event: PointerEvent) {
+		if (!event.isPrimary || drag) return;
+		const target = hit(event);
+		if (!target) return;
+		if (event.button === 2 && event.pointerType === 'mouse') {
+			event.preventDefault();
+			handlers.change(target.note, null);
+			return;
+		}
+		if (event.button !== 0) return;
+		event.preventDefault();
+		handlers.begin();
+		canvas.setPointerCapture(event.pointerId);
+		drag = { id: event.pointerId, x: event.clientX, y: event.clientY, ...target };
+		roll.edit(true, target.note);
+	}
+
+	function move(event: PointerEvent) {
+		if (!drag) {
+			const target = hit(event);
+			canvas.style.cursor = target?.edge ? 'ns-resize' : target ? 'pointer' : '';
+			return;
+		}
+		if (event.pointerId !== drag.id || !drag.edge) return;
+		const dy = event.clientY - drag.y;
+		// A tap on a handle selects the note just like a tap on its body.
+		if (!drag.draft && Math.abs(dy) < (event.pointerType === 'touch' ? 6 : 3)) return;
+		drag.draft = editor.resize(
+			drag.note,
+			drag.edge,
+			drag.note[drag.edge] - dy / roll.pixelsPerSecond
+		);
+		roll.edit(true, drag.note, drag.draft);
+	}
+
+	function release(event: PointerEvent) {
+		if (!drag || drag.id !== event.pointerId) return;
+		const { note, draft, x, y } = drag;
+		drag = undefined;
+		if (event.type !== 'pointerup') roll.edit(true);
+		else if (draft) handlers.change(note, draft);
+		else {
+			const rect = canvas.getBoundingClientRect();
+			handlers.select({ note, x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height });
+		}
+	}
+
+	canvas.addEventListener('pointerdown', down, { signal });
+	canvas.addEventListener('pointermove', move, { signal });
+	canvas.addEventListener('pointerup', release, { signal });
+	canvas.addEventListener('pointercancel', release, { signal });
+	canvas.addEventListener('lostpointercapture', release, { signal });
+	canvas.addEventListener('contextmenu', (event) => event.preventDefault(), { signal });
+	canvas.addEventListener(
+		'wheel',
+		(event) => {
+			if (drag) event.preventDefault();
+		},
+		{ passive: false, signal }
+	);
+	return () => {
+		controller.abort();
+		if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+		canvas.style.cursor = '';
+	};
+}

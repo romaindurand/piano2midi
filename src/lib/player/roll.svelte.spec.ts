@@ -34,3 +34,30 @@ it('stretches notes and second markers together while keeping the same pixel spe
 		canvas.remove();
 	}
 });
+
+it('targets the visible ends of a note in edit mode, including after scrolling at half speed', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width: 1040px; height: 500px';
+	document.body.append(canvas);
+	const note = { pitch: 60, velocity: 80, start: 1, end: 1.5, release: 1.5 };
+	const roll = createRoll(canvas, [note]);
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		// 52 white keys, C4 is the 24th. The keyboard starts at y = 400.
+		const x = 470;
+		expect(roll.hit(x, 320, false)).toBeUndefined();
+		roll.edit(true);
+		expect(roll.hit(x, 320, false)).toEqual({ note, edge: 'start' });
+		expect(roll.hit(x, 282, false)).toEqual({ note, edge: 'end' });
+		expect(roll.hit(x, 300, false)).toEqual({ note, edge: undefined });
+		roll.draw(0.75, 0.5);
+		expect(roll.hit(x, 360, true)).toEqual({ note, edge: 'start' });
+		expect(roll.hit(x, 282, true)).toEqual({ note, edge: 'end' });
+		expect(roll.hit(x, 420, true)).toBeUndefined();
+		roll.edit(false);
+		expect(roll.hit(x, 360, true)).toBeUndefined();
+	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});

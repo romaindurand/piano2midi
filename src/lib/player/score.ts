@@ -1,8 +1,18 @@
-import { parseMidi, type MidiData } from 'midi-file';
+import { parseMidi, type MidiData, type MidiNoteOnEvent, type MidiEvent } from 'midi-file';
 import type { PerformanceEvent } from '../transcription/decode';
 
 export type Note = PerformanceEvent & { release: number };
-export type Score = { notes: Note[]; duration: number };
+type Source = { on: MidiNoteOnEvent; off?: MidiEvent; order: number };
+type Pedal = { channel: number; start: number; end: number };
+export type Score = {
+	notes: Note[];
+	duration: number;
+	bytes: Uint8Array;
+	data: MidiData;
+	sources: Map<Note, Source>;
+	pedals: Pedal[];
+	clock: { tick(seconds: number): number; seconds(tick: number): number };
+};
 
 export function readScore(bytes: Uint8Array): Score {
 	let data: MidiData;
@@ -30,25 +40,41 @@ export function readScore(bytes: Uint8Array): Score {
 		.sort((a, b) => a.tick - b.tick);
 	const notes: Note[] = [];
 	const pressed = new Map<number, Note[]>();
-	const sustained = new Map<number, Note[]>();
+	const sources = new Map<Note, Source>();
+	const sustained = new Map<number, { start: number; notes: Note[] }>();
+	const pedals: Pedal[] = [];
 	let seconds = 0;
-	let previous = 0;
-	let tempo = 500000;
+
+	const perTick = (tempo: number) =>
+		header.ticksPerBeat ? tempo / (1e6 * header.ticksPerBeat) : 1 / fixedRate;
+	const segments = [{ tick: 0, seconds: 0, step: perTick(500000) }];
+	const clock = {
+		tick(time: number) {
+			const segment = segments.findLast((s) => s.seconds <= time) ?? segments[0];
+			return segment.tick + Math.round((time - segment.seconds) / segment.step);
+		},
+		seconds(tick: number) {
+			const segment = segments.findLast((s) => s.tick <= tick) ?? segments[0];
+			return segment.seconds + (tick - segment.tick) * segment.step;
+		}
+	};
 
 	function releasePedal(channel: number) {
-		for (const note of sustained.get(channel) ?? []) note.release = seconds;
+		const pedal = sustained.get(channel);
+		if (!pedal) return;
+		pedals.push({ channel, start: pedal.start, end: seconds });
+		for (const note of pedal.notes) note.release = Math.max(note.end, seconds);
 		sustained.delete(channel);
 	}
 
 	for (const { tick, event } of timeline) {
-		const perTick = header.ticksPerBeat ? tempo / (1e6 * header.ticksPerBeat) : 1 / fixedRate;
-		seconds += (tick - previous) * perTick;
-		previous = tick;
+		seconds = clock.seconds(tick);
 		if (event.type === 'setTempo' && event.microsecondsPerBeat > 0)
-			tempo = event.microsecondsPerBeat;
+			segments.push({ tick, seconds, step: perTick(event.microsecondsPerBeat) });
 		if (event.type === 'controller' && event.controllerType === 64) {
 			if (event.value < 64) releasePedal(event.channel);
-			else if (!sustained.has(event.channel)) sustained.set(event.channel, []);
+			else if (!sustained.has(event.channel))
+				sustained.set(event.channel, { start: seconds, notes: [] });
 		}
 		if (event.type !== 'noteOn' && event.type !== 'noteOff') continue;
 		const key = event.channel * 128 + event.noteNumber;
@@ -61,14 +87,16 @@ export function readScore(bytes: Uint8Array): Score {
 				release: seconds
 			};
 			notes.push(note);
+			sources.set(note, { on: event, order: sources.size });
 			const queue = pressed.get(key) ?? [];
 			queue.push(note);
 			pressed.set(key, queue);
 		} else {
 			const note = pressed.get(key)?.shift();
 			if (!note) continue;
-			note.end = note.release = Math.max(note.start + 0.001, seconds);
-			sustained.get(event.channel)?.push(note);
+			sources.get(note)!.off = event;
+			note.end = note.release = Math.max(clock.seconds(clock.tick(note.start) + 1), seconds);
+			sustained.get(event.channel)?.notes.push(note);
 		}
 	}
 	if (!notes.length) throw new Error('Ce fichier MIDI ne contient aucune note.');
@@ -77,5 +105,5 @@ export function readScore(bytes: Uint8Array): Score {
 		for (const note of queue) note.end = note.release = Math.max(note.start + 0.15, seconds);
 	}
 	const duration = notes.reduce((end, note) => Math.max(end, note.release), seconds);
-	return { notes, duration };
+	return { notes, duration, data, bytes, sources, clock, pedals };
 }

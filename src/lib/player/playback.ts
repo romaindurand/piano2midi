@@ -1,6 +1,6 @@
 import { sampleRate } from '../audio';
 import { loadPiano, soundNote, type Piano } from './piano';
-import { createStretch, type Tempo } from './stretch';
+import { createStretch, stretchLookahead } from './stretch';
 import type { Score } from './score';
 
 // Both sources use the same AudioContext clock. Seeking changes their common
@@ -67,13 +67,13 @@ export class Playback {
 		source.onended = () => this.sources.delete(source);
 	}
 
-	play(tempo: Tempo, seekTo?: number) {
-		const stretch = tempo.rate !== 1 || tempo.formants !== 0 ? this.stretch : undefined;
+	play(rate: number, seekTo?: number) {
+		const stretch = rate !== 1 ? this.stretch : undefined;
 		const now = this.context.currentTime;
 		// During a tempo change keep the old voices playing until the worklet
 		// can take over. Rapid adjustments replace the same pending change.
 		const pending = seekTo === undefined && this.when > now;
-		const lookahead = stretch ? tempo.envelope * 0.00125 + 0.01 : 0.04;
+		const lookahead = stretch ? stretchLookahead : 0.04;
 		const when = pending ? this.when : now + lookahead;
 		const offset = seekTo ?? this.offset + (when - this.when) * this.speed;
 		if (seekTo !== undefined) {
@@ -87,10 +87,10 @@ export class Playback {
 		}
 		this.offset = offset;
 		this.when = when;
-		this.speed = tempo.rate;
-		const zero = when - offset / tempo.rate;
+		this.speed = rate;
+		const zero = when - offset / rate;
 		if (stretch) {
-			void stretch.play(this.original, when, offset, tempo);
+			void stretch.play(this.original, when, offset, rate);
 		} else if (this.recording && offset < this.recording.duration) {
 			const source = this.context.createBufferSource();
 			source.buffer = this.recording;
@@ -104,19 +104,11 @@ export class Playback {
 		const { notes } = this.score;
 		let next = 0;
 		const schedule = () => {
-			const horizon = this.position + 1.5 * tempo.rate;
+			const horizon = this.position + 1.5 * rate;
 			while (next < notes.length && notes[next].start < horizon) {
 				const note = notes[next++];
 				if (note.release + 1 <= offset) continue;
-				const voice = soundNote(
-					this.piano,
-					this.samples,
-					note,
-					note.release,
-					zero,
-					tempo.rate,
-					when
-				);
+				const voice = soundNote(this.piano, this.samples, note, note.release, zero, rate, when);
 				if (voice) this.track(voice.node);
 			}
 		};

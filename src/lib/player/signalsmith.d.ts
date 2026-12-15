@@ -7,7 +7,6 @@ declare module 'signalsmith-stretch' {
 			output: number;
 			input: number;
 			rate: number;
-			formantSemitones: number;
 		}): Promise<void>;
 		stop(when?: number): Promise<void>;
 	}

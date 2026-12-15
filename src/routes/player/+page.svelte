@@ -3,7 +3,11 @@
 	import { resolve } from '$app/paths';
 	import {
 		ArrowLeft,
-		AudioLines,
+		Pencil,
+		Undo2,
+		Redo2,
+		Trash2,
+		X,
 		Download,
 		FolderOpen,
 		LoaderCircle,
@@ -11,23 +15,23 @@
 		Minimize,
 		Minus,
 		Plus,
-		SlidersHorizontal,
 		Pause,
 		Piano,
 		Play,
 		Repeat,
 		ShieldCheck,
-		SkipBack,
-		Volume2,
-		VolumeX
+		SkipBack
 	} from '@lucide/svelte';
 	import logo from '#lib/assets/favicon.svg';
 	import { time, sampleRate } from '#lib/audio.js';
 	import { getSession } from '#lib/player/session.js';
-	import { readScore, type Score } from '#lib/player/score.js';
+	import Mixer from '#lib/player/Mixer.svelte';
+	import { MidiEditor } from '#lib/player/editor.js';
+	import { attachNoteGestures, type Selection } from '#lib/player/note-gestures.js';
+	import { readScore, type Note, type Score } from '#lib/player/score.js';
 	import { Playback } from '#lib/player/playback.js';
 	import { attachScrubber } from '#lib/player/scrub.js';
-	import { createRoll } from '#lib/player/roll.js';
+	import { createRoll, noteName } from '#lib/player/roll.js';
 	import { example } from '#lib/player/example.js';
 
 	type Song = { name: string; score: Score; original?: File; demo?: boolean };
@@ -47,12 +51,14 @@
 	let error = $state('');
 	let repeat = $state(false);
 	let volume = $state(85);
-	let unmuted = 85;
+
 	let mix = $state(50);
 	let speed = $state(100);
-	let formants = $state(0);
-	let envelope = $state(96);
-	let tuning = $state(false);
+	let editing = $state(false);
+	let editor = untrack(() => new MidiEditor(song.score));
+	let status = $state.raw(editor.status);
+	let selection = $state.raw<Selection>();
+	let velocity = $state(0);
 	let canStretch = $state(true);
 	let instrument!: HTMLElement;
 	let fullscreenElement = $state<Element | null>(null);
@@ -60,7 +66,7 @@
 	const fullscreen = $derived(
 		expanded || (fullscreenElement !== null && fullscreenElement === instrument)
 	);
-	const tempo = $derived({ rate: speed / 100, formants, envelope });
+	const rate = $derived(speed / 100);
 
 	let dropping = $state(false);
 	let input: HTMLInputElement;
@@ -85,8 +91,8 @@
 	}
 
 	function updateTempo() {
-		if (playing && playback && !scrubbing) playback.play(tempo);
-		else roll?.draw(position, tempo.rate);
+		if (playing && playback && !scrubbing) playback.play(rate);
+		else roll?.draw(position, rate);
 	}
 
 	function setSpeed(percent: number) {
@@ -97,12 +103,31 @@
 	function draw(canvas: HTMLCanvasElement) {
 		const view = createRoll(canvas, song.score.notes);
 		roll = view;
-		untrack(() => view.draw(position, tempo.rate));
+		const mode = editing;
+		untrack(() => {
+			view.edit(mode);
+			view.draw(position, rate);
+		});
+		const detach = mode
+			? attachNoteGestures(canvas, view, editor, {
+					begin() {
+						closeSelection();
+						if (playing) void toggle();
+						else cancelScrub();
+					},
+					select(target) {
+						selection = target;
+						velocity = target.note.velocity;
+					},
+					change
+				})
+			: undefined;
 		const gestures = attachScrubber(canvas, scrollByPixels, () => {
 			if (scrubbing) seek(position);
 		});
 		scrubber = gestures;
 		return () => {
+			detach?.();
 			gestures.destroy();
 			view.destroy();
 		};
@@ -148,6 +173,7 @@
 
 	async function toggle() {
 		if (loading) return;
+		closeSelection();
 		cancelScrub();
 		if (playing) {
 			cancelAnimationFrame(frame);
@@ -168,8 +194,6 @@
 					canStretch = available;
 					if (!available) {
 						speed = 100;
-						formants = 0;
-						tuning = false;
 					}
 				} finally {
 					if (player === playback) loading = false;
@@ -195,20 +219,22 @@
 		if (!roll?.pixelsPerSecond || loading) return false;
 		// Stop both audio tracks once and resume them together after the gesture.
 		if (!scrubbing) {
+			closeSelection();
 			scrubbing = true;
 			cancelAnimationFrame(frame);
 			if (playing) playback?.stop();
 		}
-		showPosition(position + pixels / roll.pixelsPerSecond, tempo.rate);
+		showPosition(position + pixels / roll.pixelsPerSecond, rate);
 		return position > 0 && position < song.score.duration;
 	}
 
 	function seek(seconds: number) {
+		closeSelection();
 		cancelScrub();
-		showPosition(seconds, tempo.rate);
+		showPosition(seconds, rate);
 		if (playing && playback) {
 			cancelAnimationFrame(frame);
-			playback.play(tempo, position);
+			playback.play(rate, position);
 			frame = requestAnimationFrame(animate);
 		}
 	}
@@ -216,15 +242,50 @@
 		mix = value;
 		levels();
 	}
-	function mute() {
-		if (volume) {
-			unmuted = volume;
-			volume = 0;
-		} else volume = unmuted;
+	function setVolume(value: number) {
+		volume = value;
 		levels();
 	}
+
+	function closeSelection() {
+		if (!selection) return;
+		selection = undefined;
+		roll?.edit(editing);
+	}
+	function toggleEditing() {
+		if (scrubbing) seek(position);
+		closeSelection();
+		editing = !editing;
+	}
+	function refresh() {
+		status = editor.status;
+		roll?.edit(editing, selection?.note);
+		if (playing || scrubbing || position > status.duration) seek(position);
+	}
+	function change(note: Note, next: Note | null) {
+		editor.change(note, next);
+		if (!next) selection = undefined;
+		refresh();
+	}
+	function historyStep(redo: boolean) {
+		selection = undefined;
+		if (redo) editor.redo();
+		else editor.undo();
+		refresh();
+	}
 	function keydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') expanded = false;
+		if (event.key === 'Escape') {
+			if (selection) closeSelection();
+			else expanded = false;
+		}
+		if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+			const key = event.key.toLowerCase();
+			if (key === 'z' || key === 'y') {
+				event.preventDefault();
+				historyStep(key === 'y' || event.shiftKey);
+			}
+			return;
+		}
 		if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement)
 			return;
 		if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
@@ -246,7 +307,10 @@
 			dispose();
 			position = 0;
 			error = '';
-			tuning = false;
+			selection = undefined;
+			editing = false;
+			editor = new MidiEditor(score);
+			status = editor.status;
 			song = { name: file.name.replace(/\.midi?$/i, ''), score };
 		} catch (reason) {
 			error = reason instanceof Error ? reason.message : 'Impossible de lire ce fichier MIDI.';
@@ -254,12 +318,13 @@
 	}
 
 	function download() {
-		if (!session.take) return;
-		const url = URL.createObjectURL(new Blob([session.take.result.midi], { type: 'audio/midi' }));
+		const url = URL.createObjectURL(new Blob([editor.exportMidi()], { type: 'audio/midi' }));
 		const link = document.createElement('a');
 		link.href = url;
 		link.download = song.name + '.mid';
 		link.click();
+		editor.markSaved();
+		status = editor.status;
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 </script>
@@ -274,6 +339,9 @@
 <svelte:document bind:fullscreenElement />
 <svelte:window
 	onkeydown={keydown}
+	onpointerdown={(event: PointerEvent) => {
+		if (event.target instanceof Element && !event.target.closest('.note-panel')) closeSelection();
+	}}
 	ondragover={(event: DragEvent) => {
 		event.preventDefault();
 		dropping = true;
@@ -289,6 +357,18 @@
 	}}
 />
 
+{#snippet downloadButton()}
+	<button
+		class={['secondary', 'save', { dirty: status.dirty }]}
+		onclick={download}
+		aria-label="Télécharger le MIDI"
+		title={status.dirty ? 'Télécharger le MIDI modifié' : 'Télécharger le MIDI'}
+	>
+		<Download size={18} />
+		{#if status.dirty}<span class="dot" role="status" aria-label="Modifications non enregistrées"
+			></span>{/if}
+	</button>
+{/snippet}
 <header>
 	<div class="bar">
 		<a class="brand" href={resolve('/')}>
@@ -309,16 +389,7 @@
 			</div>
 		</div>
 		<div class="file-actions">
-			{#if song.original}
-				<button
-					class="secondary"
-					onclick={download}
-					aria-label="Télécharger le MIDI"
-					title="Télécharger le MIDI"
-				>
-					<Download size={18} />
-				</button>
-			{/if}
+			{#if !fullscreen}{@render downloadButton()}{/if}
 			<input
 				hidden
 				type="file"
@@ -377,7 +448,7 @@
 			>
 				<Repeat size={19} />
 			</button>
-			<div class="clock">{time(position)} <span>/</span> {time(song.score.duration)}</div>
+			<div class="clock">{time(position)} <span>/</span> {time(status.duration)}</div>
 			<div class="speed">
 				<button
 					aria-label="Ralentir"
@@ -405,52 +476,38 @@
 				</button>
 			</div>
 
-			{#if song.original}
-				<div class="mix">
-					<button onclick={() => setMix(0)} title="Écouter uniquement l’original">
-						<AudioLines size={18} />Original <b>{100 - mix} %</b>
-					</button>
-					<input
-						type="range"
-						min="0"
-						max="100"
-						step="1"
-						value={mix}
-						aria-label="Fondu entre original et MIDI"
-						aria-valuetext={`${100 - mix} % original, ${mix} % MIDI`}
-						oninput={(event) => setMix(event.currentTarget.valueAsNumber)}
-					/>
-					<button onclick={() => setMix(100)} title="Écouter uniquement le MIDI">
-						<b>{mix} %</b>MIDI<Piano size={18} />
-					</button>
-				</div>
-			{/if}
-			{#if song.original}
+			<div class="tools">
 				<button
-					class="settings"
-					disabled={!canStretch}
-					title="Timbre de l’original"
-					aria-label="Timbre de l’original"
-					aria-expanded={tuning}
-					onclick={() => (tuning = !tuning)}
+					class="edit"
+					aria-label="Mode édition"
+					aria-pressed={editing}
+					title="Mode édition"
+					onclick={toggleEditing}
 				>
-					<SlidersHorizontal size={18} />
+					<Pencil size={17} /><span>Édition</span>
 				</button>
-			{/if}
-			<div class="volume">
-				<button onclick={mute} aria-label={volume ? 'Couper le son' : 'Réactiver le son'}>
-					{#if volume}<Volume2 size={20} />{:else}<VolumeX size={20} />{/if}
-				</button>
-				<input
-					type="range"
-					aria-label="Volume"
-					value={volume}
-					style:--amount={volume + '%'}
-					oninput={(event) => {
-						volume = event.currentTarget.valueAsNumber;
-						levels();
-					}}
-				/>
+				{#if editing}
+					<div class="history">
+						<button
+							aria-label="Annuler la modification"
+							title="Annuler (Ctrl+Z)"
+							disabled={!status.undo}
+							onclick={() => historyStep(false)}
+						>
+							<Undo2 size={17} />
+						</button>
+						<button
+							aria-label="Rétablir la modification"
+							title="Rétablir (Ctrl+Y)"
+							disabled={!status.redo}
+							onclick={() => historyStep(true)}
+						>
+							<Redo2 size={17} />
+						</button>
+					</div>
+				{/if}
+				<Mixer original={!!song.original} {volume} {mix} {setVolume} {setMix} />
+				{#if fullscreen}{@render downloadButton()}{/if}
 			</div>
 			<button
 				class="fullscreen"
@@ -461,68 +518,70 @@
 				{#if fullscreen}<Minimize size={20} />{:else}<Maximize size={20} />{/if}
 			</button>
 		</div>
-		{#if song.original && tuning}
-			<div class="tuning">
-				<label title="Décaler les résonances de l’original sans transposer les notes">
-					Formants
-					<input
-						type="range"
-						min="-6"
-						max="6"
-						step="0.5"
-						bind:value={formants}
-						style:--amount={((formants + 6) / 12) * 100 + '%'}
-						onchange={updateTempo}
-					/>
-					<span>{formants > 0 ? '+' : ''}{formants.toLocaleString('fr-FR')} demi-tons</span>
-				</label>
-				<label
-					title="Fenêtre d’analyse au ralenti. Courte pour les attaques, longue pour les graves."
-				>
-					Enveloppe
-					<input
-						type="range"
-						min="48"
-						max="160"
-						step="8"
-						bind:value={envelope}
-						style:--amount={((envelope - 48) / 112) * 100 + '%'}
-						onchange={updateTempo}
-					/>
-					<span>{envelope} ms</span>
-				</label>
-				<button
-					onclick={() => {
-						formants = 0;
-						envelope = 96;
-						updateTempo();
-					}}
-				>
-					Réinitialiser
-				</button>
-			</div>
-		{/if}
 		<input
 			class="timeline"
 			type="range"
 			min="0"
-			max={song.score.duration}
+			max={status.duration}
 			value={position}
 			step="0.01"
-			style:--amount={(position / song.score.duration) * 100 + '%'}
+			style:--amount={(position / status.duration) * 100 + '%'}
 			aria-label="Position de lecture"
 			aria-valuetext={time(position)}
 			oninput={(event) => seek(event.currentTarget.valueAsNumber)}
-		/><canvas
-			{@attach draw}
-			title="Utilisez la molette ou faites glisser les notes pour vous déplacer dans le morceau"
-			aria-label="Clavier de piano et notes défilantes, les graves en turquoise et les aigus en vert"
-		></canvas>
+		/>
+		<div class="stage">
+			<canvas
+				{@attach draw}
+				title={editing
+					? undefined
+					: 'Utilisez la molette ou faites glisser les notes pour vous déplacer dans le morceau'}
+				aria-label="Clavier de piano et notes défilantes, les graves en turquoise et les aigus en vert"
+			></canvas>
+			{#if selection}
+				{@const selected = selection.note}
+				<div
+					class="note-panel"
+					role="group"
+					aria-label="Modifier la note"
+					style:--x={selection.x * 100 + '%'}
+					style:--y={selection.y * 100 + '%'}
+					style:--offset={selection.x > 0.5 ? '-252px' : '16px'}
+				>
+					<div class="note-heading">
+						<Piano size={16} />
+						{noteName(selected.pitch)}
+						<button aria-label="Fermer le panneau de note" onclick={closeSelection}>
+							<X size={16} />
+						</button>
+					</div>
+					<label>
+						Volume de la note <b>{velocity}</b>
+						<input
+							type="range"
+							min="1"
+							max="127"
+							aria-label="Volume de la note"
+							bind:value={velocity}
+							style:--amount={((velocity - 1) / 126) * 100 + '%'}
+							onchange={() => change(selected, { ...selected, velocity })}
+						/>
+					</label>
+					<button class="remove" onclick={() => change(selected, null)}>
+						<Trash2 size={15} /> Supprimer la note
+					</button>
+				</div>
+			{/if}
+		</div>
 	</section>
 	<div class="details">
 		<span><Piano size={16} />Roland Nice Piano</span>
-		<span>{song.score.notes.length} note{song.score.notes.length === 1 ? '' : 's'}</span>
-		<span class="hint">Glissez un fichier .mid ou .midi sur la page</span>
+		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
+		<span class="hint">
+			{editing
+				? 'Tirez une extrémité pour ajuster la durée · Cliquez sur une note pour la modifier'
+				: 'Glissez un fichier .mid ou .midi sur la page'}
+		</span>
 	</div>
 	{#if dropping}<div class="drop" role="status">
 			<Piano size={32} />Déposez un fichier MIDI
@@ -545,8 +604,8 @@
 	.file-actions,
 	.controls,
 	.speed,
-	.volume,
-	.mix,
+	.tools,
+	.history,
 	.details,
 	.details span {
 		display: flex;
@@ -635,8 +694,8 @@
 	:global(body:has(.instrument.expanded)) {
 		overflow: hidden;
 	}
-	.instrument:fullscreen canvas,
-	.expanded canvas {
+	.instrument:fullscreen .stage,
+	.expanded .stage {
 		flex: 1;
 		min-height: 0;
 	}
@@ -647,6 +706,10 @@
 		border-radius: 18px;
 		box-shadow: 0 20px 70px #0002;
 	}
+	.stage {
+		position: relative;
+		height: clamp(320px, 54svh, 630px);
+	}
 	canvas:active {
 		cursor: grabbing;
 	}
@@ -656,7 +719,7 @@
 		user-select: none;
 		display: block;
 		width: 100%;
-		height: clamp(320px, 54svh, 630px);
+		height: 100%;
 		background: linear-gradient(180deg, #121418, #1c2026 98%);
 	}
 	.controls {
@@ -684,8 +747,7 @@
 		color: var(--lime);
 	}
 	.clock,
-	.speed,
-	.tuning {
+	.speed {
 		font-variant-numeric: tabular-nums;
 	}
 	.clock {
@@ -711,38 +773,102 @@
 		width: 60px;
 		font-size: 14px;
 	}
-	.volume {
-		width: 124px;
-		gap: 8px;
+	.tools {
+		gap: 14px;
 		margin-left: auto;
 	}
-	.tuning,
-	.tuning label {
+	.controls .edit {
+		gap: 7px;
+		width: auto;
+		padding: 0 12px;
+		font-size: 13px;
+		border: 1px solid #44474d;
+		border-radius: 9px;
+	}
+	.edit[aria-pressed='true'] {
+		border-color: #bef87877;
+		background: #bef87817;
+		color: var(--lime);
+	}
+	.history button:disabled {
+		opacity: 0.35;
+	}
+	.save {
+		position: relative;
+	}
+	.controls .save {
+		width: 34px;
+		min-height: 34px;
+		padding: 0;
+	}
+	.save.dirty {
+		border-color: #96eb67;
+		box-shadow:
+			0 0 15px #8cf95060,
+			inset 0 0 8px #8cf9501a;
+	}
+	.dot {
+		position: absolute;
+		right: -4px;
+		top: -4px;
+		width: 11px;
+		height: 11px;
+		border-radius: 50%;
+		background: #a2ff67;
+		box-shadow: 0 0 0 2px #191b1d;
+	}
+	.note-panel {
+		position: absolute;
+		z-index: 2;
+		width: 236px;
+		top: clamp(6px, calc(var(--y) - 72px), 100% - 164px);
+		left: clamp(8px, calc(var(--x) + var(--offset)), 100% - 244px);
+		padding: 10px 15px 12px;
+		background: #23262b;
+		border: 1px solid #50535a;
+		border-radius: 14px;
+		box-shadow: 0 12px 32px #0009;
+	}
+	.note-heading,
+	.note-panel label {
 		display: flex;
 		align-items: center;
-		gap: 14px;
+		gap: 8px;
 	}
-	.tuning {
-		padding: 8px 20px;
-		justify-content: center;
-		gap: 32px;
-		font-size: 13px;
-		border-top: 1px solid #33363c;
-	}
-	.tuning label {
-		min-width: 0;
-		flex: 1;
-		max-width: 380px;
-	}
-	.tuning span {
-		color: var(--muted);
-		white-space: nowrap;
-	}
-	.tuning button {
-		font-size: 12px;
-	}
-	.settings[aria-expanded='true'] {
+	.note-heading {
+		font-size: 15px;
 		color: var(--lime);
+		font-weight: 750;
+	}
+	.note-heading button {
+		width: 28px;
+		height: 28px;
+		margin-left: auto;
+		color: #ddd;
+	}
+	.note-panel label {
+		flex-wrap: wrap;
+		font-size: 13px;
+		gap: 0;
+		margin: 6px 0;
+	}
+	.note-panel b {
+		margin-left: auto;
+		font-variant-numeric: tabular-nums;
+	}
+	.note-panel input[type='range'] {
+		outline-offset: -1px;
+		flex-basis: 100%;
+	}
+	.remove {
+		border-top: 1px solid #3c4047;
+		width: 100%;
+		padding-top: 10px;
+		color: #ffaba2;
+		font-size: 13px;
+	}
+	.remove:hover {
+		color: #ffd7d2;
 	}
 	input[type='range'] {
 		--fill: var(--lime);
@@ -770,44 +896,6 @@
 		background: #fff;
 		border: 0;
 		border-radius: 50%;
-	}
-	.volume input {
-		--fill: #d7dade;
-	}
-	.mix {
-		flex: 1;
-		min-width: 0;
-		max-width: 390px;
-		gap: 10px;
-		margin-left: auto;
-	}
-	.mix button {
-		width: auto;
-		height: 36px;
-		font-size: 14px;
-		white-space: nowrap;
-		gap: 6px;
-		color: #60decf;
-		justify-content: end;
-	}
-	.mix button:last-child {
-		color: var(--lime);
-		justify-content: start;
-	}
-	.mix b {
-		font-size: 13px;
-		color: #e3e5e9;
-		font-weight: 600;
-		min-width: 39px;
-		font-variant-numeric: tabular-nums;
-	}
-	.mix input[type='range'] {
-		max-width: 390px;
-		background: linear-gradient(90deg, #60decf, #bcf879) center/100% 5px no-repeat;
-	}
-	.mix input::-webkit-slider-thumb {
-		width: 18px;
-		height: 18px;
 	}
 	input.timeline {
 		width: 100%;
@@ -873,51 +961,70 @@
 			transform: rotate(360deg);
 		}
 	}
-	@media (max-width: 1050px) {
+	@media (max-width: 1060px) {
 		.controls {
 			gap: 10px;
-			padding: 12px 16px 8px;
+			padding: 12px 15px 8px;
 		}
-		.mix {
-			gap: 6px;
-		}
-		.mix :global(svg) {
-			display: none;
-		}
-		.volume {
-			width: 94px;
+		.tools {
+			gap: 9px;
 		}
 	}
 	@media (max-width: 940px) {
-		.controls {
-			flex-wrap: wrap;
-			gap: 6px 16px;
+		.controls .edit {
+			padding: 0;
+			width: 36px;
 		}
-		.mix {
-			order: 1;
-			flex: 1 0 100%;
-			max-width: none;
-			justify-content: center;
-			gap: 12px;
+		.edit span {
+			display: none;
 		}
-		.mix :global(svg) {
-			display: block;
-		}
-	}
-	@media (max-width: 820px) {
 		main {
 			width: calc(100% - 36px);
 		}
-		.tuning {
-			gap: 12px;
+	}
+	@media (max-width: 810px) {
+		.controls {
+			display: grid;
+			grid-template-columns: auto auto auto 1fr auto;
+			gap: 4px 8px;
+			padding: 10px 12px 4px;
 		}
-		.tuning label {
-			gap: 6px;
+		.controls .play {
+			width: 38px;
+			height: 38px;
+		}
+		.speed {
+			margin: auto;
+			padding: 0;
+		}
+		.speed .percent {
+			width: 49px;
+			font-size: 12px;
+		}
+		.clock {
+			grid-column: 1/4;
+			grid-row: 2;
+			font-size: 12px;
+		}
+		.tools {
+			grid-column: 4/-1;
+			grid-row: 2;
+			gap: 8px;
+		}
+		.controls:has(.history) .clock {
+			display: none;
+		}
+		.tools:has(.history) {
+			grid-column: 1/-1;
+			width: 100%;
+			justify-content: space-between;
+		}
+		.details .hint {
+			display: none;
 		}
 	}
 	@media (max-width: 650px) {
-		.privacy,
-		.details .hint {
+		.privacy {
 			display: none;
 		}
 		.back {
@@ -948,63 +1055,8 @@
 		.file-actions {
 			gap: 6px;
 		}
-		canvas {
+		.stage {
 			height: clamp(280px, 49svh, 480px);
-		}
-		.controls {
-			display: grid;
-			grid-template-columns: auto auto auto 1fr auto;
-			gap: 4px 8px;
-			padding: 10px 12px 4px;
-		}
-		.controls .play {
-			width: 38px;
-			height: 38px;
-		}
-		.speed {
-			margin: auto;
-			padding: 0;
-		}
-		.speed .percent {
-			width: 49px;
-			font-size: 12px;
-		}
-		.clock {
-			grid-column: 1/4;
-			grid-row: 2;
-			font-size: 12px;
-		}
-		.volume {
-			grid-column: 4/-1;
-			grid-row: 2;
-			justify-self: end;
-		}
-		.settings {
-			grid-column: 4;
-			grid-row: 2;
-		}
-
-		.volume {
-			width: min(120px, calc(100% - 35px));
-			margin-left: 4px;
-		}
-		.mix {
-			width: 100%;
-			grid-column: 1/-1;
-			grid-row: 3;
-			gap: 8px;
-		}
-		.mix button {
-			font-size: 12px;
-		}
-		.tuning {
-			flex-direction: column;
-			gap: 3px;
-			padding: 6px 12px;
-		}
-		.tuning label {
-			width: 100%;
-			max-width: none;
 		}
 		.details {
 			font-size: 12px;
@@ -1016,8 +1068,8 @@
 			gap: 3px;
 			padding-inline: 8px;
 		}
-		.mix :global(svg) {
-			display: none;
+		.tools {
+			gap: 4px;
 		}
 	}
 	@media (max-height: 500px) {
@@ -1029,8 +1081,7 @@
 			height: 34px;
 			width: 34px;
 		}
-		.controls button,
-		.mix button {
+		.controls button {
 			height: 30px;
 		}
 	}

@@ -45,7 +45,9 @@ try {
 		);
 
 		await page.getByRole('link', { name: 'Ouvrir dans le lecteur' }).click();
+		const mixButton = page.getByRole('button', { name: 'Mix', exact: true });
 		const mix = page.getByRole('slider', { name: /Fondu/ });
+		await mixButton.hover();
 		await mix.waitFor();
 		assert.equal(await mix.inputValue(), '50');
 		const soundfont = page.waitForResponse((response) =>
@@ -83,14 +85,20 @@ try {
 			return ((input.valueAsNumber - position) * 1000) / (performance.now() - start);
 		});
 		assert(Math.abs(ratio - 0.5) < 0.1, 'Unexpected playback speed ' + ratio);
-		await page.getByRole('button', { name: 'Timbre de l’original' }).click();
-		await page.getByRole('slider', { name: /Formants/ }).press('ArrowRight');
-		await page.getByRole('slider', { name: /Enveloppe/ }).press('ArrowRight');
-		await page.getByRole('button', { name: 'Réinitialiser' }).click();
+		await page.getByRole('button', { name: 'Volume', exact: true }).hover();
+		const volume = page.getByRole('slider', { name: 'Volume', exact: true });
+		await volume.waitFor();
+		const volumeBox = await volume.boundingBox();
+		assert(volumeBox && volumeBox.height > volumeBox.width);
+		await volume.press('End');
+		assert.equal(await volume.inputValue(), '100');
 		await exit.click();
 		await page.waitForFunction(() => !document.fullscreenElement);
 		await timeline.press('Home');
 		assert(Number(await timeline.inputValue()) < 0.25);
+		await mixButton.hover();
+		const mixBox = await mix.boundingBox();
+		assert(mixBox && mixBox.height > mixBox.width);
 		await mix.press('Home');
 		assert.equal(await mix.inputValue(), '0');
 		await mix.press('End');
@@ -144,7 +152,7 @@ try {
 			buffer: await readFile(await file.path())
 		});
 		await page.getByText('relecture', { exact: true }).waitFor();
-		assert.equal(await mix.count(), 0);
+		assert.equal(await mixButton.count(), 0);
 		await page.getByRole('link', { name: 'Convertisseur' }).click();
 		await link.waitFor();
 		assert.deepEqual(unexpected, []);
