@@ -1,56 +1,47 @@
-# sv
+# Piano2MIDI
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Application SvelteKit en TypeScript pour transcrire du piano solo dans le navigateur. Importez un enregistrement, glissez-le dans la zone de dépôt ou utilisez le micro. Cliquez sur **Convertir en MIDI**, comparez l’original à l’aperçu au piano et téléchargez le fichier `.mid`.
 
-## Creating a project
+## Démarrage
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
+Avec Node.js 24 et npm, exécutez les commandes suivantes à la racine du projet.
 
 ```sh
-# recreate this project
-npx sv@1.10.0 create --template minimal --types ts --add experimental="features:async,remoteFunctions" ai-tools="ide:other+agentsMd:yes" vitest="usages:unit,component" eslint prettier --install npm piano2midi
-```
-
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
+npm ci
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
 ```
 
-## Building
+Le premier démarrage ou build récupère environ 59 Mo de données depuis Hugging Face. Le script `npm run models` vérifie les empreintes SHA-256 et ne télécharge que les fichiers absents ou invalides. Ces fichiers restent dans `static/transkun/` et sont exclus de Git.
 
-To create a production version of your app:
+Le navigateur charge le modèle et ONNX Runtime depuis la même origine au moment de la conversion. Il n’envoie ni l’audio ni le MIDI à un service distant. Comptez environ 75 à 90 Mo avant compression au premier chargement. Les limites de 100 Mo et 10 minutes réduisent la consommation de mémoire. Le décodage dépend des codecs du navigateur. Le micro nécessite HTTPS ou localhost.
+
+## Modèle et limites
+
+[Transkun V2](https://github.com/Yujia-Yan/Transkun) est spécialisé dans le piano polyphonique. Les auteurs rapportent sur MAESTRO v3 un score F1 de 98,32 % pour les attaques et de 93,49 % en tenant compte aussi de la fin des notes. Ces résultats concernent leur évaluation. Ils ne mesurent ni cette adaptation ni votre enregistrement.
+
+- L’audio est décodé en mono à 44,1 kHz. Un Web Worker calcule les spectrogrammes de Mel sur six fenêtres et traite des segments de 16 secondes espacés d’environ 8 secondes.
+- [L’export ONNX de Tuesday Crowd](https://huggingface.co/TuesdayCrowd/transkun-onnx/tree/b44598166715a50d863973a8ecbbdbbb392f08d6) fournit le réseau, les paramètres spectraux et les prédicteurs de vélocité et de temps. Le décodage de Viterbi et le raccord des segments sont réalisés en TypeScript.
+- Le navigateur tente WebGPU si un adaptateur est disponible. En cas d’échec du calcul, la transcription redémarre avec WebAssembly. Le traitement peut être long et requiert de la mémoire, surtout sur mobile.
+- Le fichier MIDI de type 0 conserve le temps joué à la milliseconde, les vélocités et les contrôleurs numériques de pédale forte (CC64) et douce (CC67). La grille de 120 BPM est une base de temps fixe. L’application ne déduit ni le tempo musical ni la mesure. L’aperçu utilise des échantillons courts et simule le maintien de la pédale forte.
+- La présence de voix ou d’autres instruments, le bruit et la réverbération peuvent dégrader la transcription. Écoutez le résultat et corrigez les éventuelles erreurs dans un éditeur MIDI.
+
+## Vérification et déploiement
 
 ```sh
+npx playwright install chromium --only-shell
+npm run check
+npm run lint
+npm test
 npm run build
+npm run test:conversion
+npm run preview
 ```
 
-You can preview the production build with `npm run preview`.
+Après le build, `npm run test:conversion` lance Chromium et vérifie le MIDI produit à partir de l’exemple. Pour le tester manuellement, choisissez **Essayer l’exemple**, convertissez et ouvrez le MIDI téléchargé. L’extrait de dix secondes contient 33 notes jouées, dont un accord final.
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+Le dossier `build/` peut être servi à la racine d’un hébergement statique en HTTPS. Servez les fichiers `.wasm` avec le type `application/wasm`. Pour activer les threads WebAssembly, appliquez les deux en-têtes définis dans `static/_headers` à **toutes les réponses**, y compris les scripts du worker. Si votre hébergeur ignore ce fichier, configurez les deux en-têtes ensemble ou laissez-les tous deux absents pour utiliser un seul thread.
+
+## Crédits
+
+- Transkun, Yujia Yan et contributeurs, [licence MIT](static/transkun/LICENSE). Export ONNX de Tuesday Crowd.
+- L’exemple original et le lecteur utilisent [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) d’Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Les [échantillons distribués par Tone.js](https://tonejs.github.io/audio/salamander/) ont été raccourcis, convertis en mono et réencodés, puis transposés et mixés.

@@ -1,10 +1,31 @@
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
-import adapter from '@sveltejs/adapter-auto';
+import adapter from '@sveltejs/adapter-static';
+import type { Connect } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+// Workers also need COEP to use shared memory for parallel inference.
+const isolation: Connect.NextHandleFunction = (_req, response, next) => {
+	response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+	response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+	next();
+};
+
 export default defineConfig({
+	worker: { format: 'es' },
+	optimizeDeps: {
+		include: ['fft.js', 'midi-file', 'onnxruntime-web/wasm', 'onnxruntime-web/webgpu']
+	},
 	plugins: [
+		{
+			name: 'cross-origin-isolation',
+			configureServer(server) {
+				server.middlewares.use(isolation);
+			},
+			configurePreviewServer(server) {
+				server.middlewares.use(isolation);
+			}
+		},
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
@@ -13,9 +34,6 @@ export default defineConfig({
 				experimental: { async: true }
 			},
 
-			// adapter-auto only supports some environments, see https://svelte.dev/docs/kit/adapter-auto for a list.
-			// If your environment is not supported, or you settled on a specific environment, switch out the adapter.
-			// See https://svelte.dev/docs/kit/adapters for more information about adapters.
 			adapter: adapter(),
 			experimental: { remoteFunctions: true }
 		})

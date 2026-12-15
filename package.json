@@ -17,11 +17,15 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
 		"lint": "prettier --check . && eslint .",
-		"format": "prettier --write ."
+		"format": "prettier --write .",
+		"models": "node scripts/models.mjs",
+		"predev": "npm run models",
+		"prebuild": "npm run models",
+		"test:conversion": "node scripts/check-conversion.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@sveltejs/adapter-auto": "^8.0.1",
+		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@types/node": "^24",
@@ -40,5 +44,12 @@
 		"vite": "^8.3.8",
 		"vitest": "^5.1.0",
 		"vitest-browser-svelte": "^3.1.0"
+	},
+	"dependencies": {
+		"@fontsource-variable/manrope": "^5.3.2",
+		"@lucide/svelte": "^1.91.0",
+		"fft.js": "^4.0.4",
+		"midi-file": "^1.2.4",
+		"onnxruntime-web": "^1.31.1"
 	}
 }
