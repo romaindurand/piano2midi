@@ -8,8 +8,7 @@
 		duration,
 		waveform,
 		example = false,
-		onready,
-		onplay
+		onready
 	}: {
 		url: string;
 		name: string;
@@ -17,7 +16,6 @@
 		waveform: number[];
 		example?: boolean;
 		onready?: (audio: HTMLAudioElement) => void;
-		onplay?: () => void;
 	} = $props();
 
 	let audio: HTMLAudioElement;
@@ -30,7 +28,6 @@
 			audio.pause();
 			return;
 		}
-		onplay?.();
 		void audio.play().catch((reason: unknown) => {
 			if (!(reason instanceof DOMException && reason.name === 'AbortError')) error = true;
 		});

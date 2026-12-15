@@ -3,7 +3,7 @@ import type { PerformanceEvent } from '../transcription/decode';
 
 // Nice Piano uses linked stereo samples shared across six velocity layers.
 // Each layer has its own filter and release envelope in the global zone.
-export async function loadPiano(context: BaseAudioContext) {
+export async function loadPiano() {
 	const [{ SoundFont2, GeneratorType }, response] = await Promise.all([
 		import('soundfont2'),
 		fetch('/piano/RolandNicePiano.sf2')
@@ -26,7 +26,11 @@ export async function loadPiano(context: BaseAudioContext) {
 				let buffer = buffers.get(link);
 				if (!buffer) {
 					const right = bank.samples[link].data;
-					buffer = context.createBuffer(2, Math.min(sample.data.length, right.length), sampleRate);
+					buffer = new AudioBuffer({
+						numberOfChannels: 2,
+						length: Math.min(sample.data.length, right.length),
+						sampleRate
+					});
 					for (const [i, data] of [sample.data, right].entries()) {
 						const out = buffer.getChannelData(i);
 						for (let j = 0; j < out.length; j++) out[j] = data[j] / 32768;
@@ -85,7 +89,7 @@ export function soundNote(
 	const released = Math.max(0, when - (zero + release));
 	const decay = layer.releaseSeconds / 11.5;
 	gain.gain.value = 0.5 * (velocity / 127) ** 1.5 * Math.exp(-released / decay);
-	gain.gain.setTargetAtTime(0, Math.max(when, zero + release), decay);
+	if (Number.isFinite(release)) gain.gain.setTargetAtTime(0, Math.max(when, zero + release), decay);
 	if (layer.cutoff) {
 		const filter = context.createBiquadFilter();
 		filter.type = 'lowpass';
@@ -96,5 +100,23 @@ export function soundNote(
 	gain.connect(output);
 	node.start(when, Math.max(0, when - (zero + start)) * rate);
 	node.stop(finish);
-	return { node, finish };
+	return { node, finish, level: gain.gain };
+}
+
+// Keep a short attack even if the pointer has already crossed the next key.
+export function pressKey(
+	output: AudioNode,
+	piano: Piano,
+	pitch: number,
+	velocity: number,
+	when: number
+) {
+	const note = { pitch, velocity, start: 0, end: Infinity };
+	const voice = soundNote(output, piano, note, Infinity, when);
+	if (!voice) return;
+	return () => {
+		const release = Math.max(output.context.currentTime, when + 0.06);
+		voice.level.setTargetAtTime(0, release, 0.035);
+		voice.node.stop(Math.min(voice.finish, release + 0.35));
+	};
 }

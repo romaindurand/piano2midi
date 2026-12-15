@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
 		ArrowLeft,
@@ -30,6 +30,7 @@
 	import { attachNoteGestures, type Selection } from '#lib/player/note-gestures.js';
 	import { readScore, type Note, type Score } from '#lib/player/score.js';
 	import { Playback } from '#lib/player/playback.js';
+	import { loadPiano, type Piano as PianoBank } from '#lib/player/piano.js';
 	import { attachScrubber } from '#lib/player/scrub.js';
 	import { createRoll, noteName } from '#lib/player/roll.js';
 	import { example } from '#lib/player/example.js';
@@ -71,6 +72,7 @@
 	let dropping = $state(false);
 	let input: HTMLInputElement;
 	let playback: Playback | undefined;
+	let bank: Promise<PianoBank> | undefined;
 	let frame = 0;
 	let loadId = 0;
 	let scrubbing = false;
@@ -108,27 +110,26 @@
 			view.edit(mode);
 			view.draw(position, rate);
 		});
-		const detach = mode
-			? attachNoteGestures(canvas, view, editor, {
-					begin() {
-						closeSelection();
-						if (playing) void toggle();
-						else cancelScrub();
-					},
-					select(target) {
-						selection = target;
-						velocity = target.note.velocity;
-					},
-					change,
-					refresh
-				})
-			: undefined;
+		const detach = attachNoteGestures(canvas, view, mode ? editor : undefined, {
+			play: (target) => void audition(target),
+			begin() {
+				closeSelection();
+				if (playing) void toggle();
+				else cancelScrub();
+			},
+			select(target) {
+				selection = target;
+				velocity = target.note.velocity;
+			},
+			change,
+			refresh
+		});
 		const gestures = attachScrubber(canvas, scrollByPixels, () => {
 			if (scrubbing) seek(position);
 		});
 		scrubber = gestures;
 		return () => {
-			detach?.();
+			detach();
 			gestures.destroy();
 			view.destroy();
 		};
@@ -172,6 +173,38 @@
 		playback?.setMix(song.original ? mix / 100 : 1, volume / 100);
 	}
 
+	// Decode the samples ahead of the first press. Create the audio context
+	// only on a user gesture and keep the bank when switching MIDI files.
+	onMount(() => {
+		bank = loadPiano();
+		void bank.catch(() => (bank = undefined));
+	});
+
+	function player() {
+		if (!playback) {
+			bank ??= loadPiano();
+			playback = new Playback(song.score, bank, volume / 100);
+		}
+		return playback;
+	}
+
+	async function audition(target?: number | Note) {
+		if (target === undefined) {
+			playback?.releaseKey();
+			return;
+		}
+		if (scrubbing) seek(position);
+		const id = loadId;
+		try {
+			await player().audition(target);
+		} catch {
+			if (id !== loadId) return;
+			bank = undefined;
+			dispose();
+			error = 'Impossible de jouer la note. Vérifiez le chargement du piano Roland et réessayez.';
+		}
+	}
+
 	async function toggle() {
 		if (loading) return;
 		closeSelection();
@@ -185,27 +218,26 @@
 		error = '';
 		const id = loadId;
 		try {
-			if (!playback) {
+			const audio = player();
+			if (!audio.prepared) {
 				loading = true;
-				const player = new Playback(song.score);
-				playback = player;
 				try {
-					const available = await player.prepare(song.original);
-					if (player !== playback) return;
+					const available = await audio.prepare(song.original);
+					if (audio !== playback) return;
 					canStretch = available;
 					if (!available) {
 						speed = 100;
 					}
 				} finally {
-					if (player === playback) loading = false;
+					if (audio === playback) loading = false;
 				}
-				if (player !== playback) return;
 			}
 			levels();
 			playing = true;
 			seek(position >= song.score.duration ? 0 : position);
 		} catch {
 			if (id !== loadId) return;
+			bank = undefined;
 			dispose();
 			error = 'Lecture impossible. Vérifiez le chargement du piano Roland et réessayez.';
 		}
@@ -536,8 +568,8 @@
 				{@attach draw}
 				title={editing
 					? undefined
-					: 'Utilisez la molette ou faites glisser les notes pour vous déplacer dans le morceau'}
-				aria-label="Clavier de piano et notes défilantes, les graves en turquoise et les aigus en vert"
+					: 'Appuyez sur une note pour l’entendre. Faites glisser les notes pour avancer ou reculer, ou glissez sur le clavier pour jouer.'}
+				aria-label="Piano interactif et notes défilantes, les graves en turquoise et les aigus en vert"
 			></canvas>
 			{#if selection}
 				{@const selected = selection.note}

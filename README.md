@@ -1,6 +1,6 @@
 # Piano2MIDI
 
-Application SvelteKit en TypeScript pour transcrire du piano solo dans le navigateur. Importez un enregistrement, glissez-le dans la zone de dépôt ou utilisez le micro. Cliquez sur **Convertir en MIDI**, comparez l’original à l’aperçu au piano et téléchargez le fichier `.mid`.
+Application SvelteKit en TypeScript pour transcrire du piano solo dans le navigateur. Importez un enregistrement, glissez-le dans la zone de dépôt ou utilisez le micro. Après conversion, téléchargez le fichier `.mid` ou ouvrez le lecteur pour écouter et éditer les notes. Pour traiter un autre morceau, déposez-le dans la zone qui réapparaît au-dessus de l’audio original.
 
 ## Lecteur MIDI
 
@@ -9,6 +9,8 @@ Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exem
 Après une conversion, choisissez **Ouvrir dans le lecteur**. Survolez **Mix** ou touchez ce bouton pour régler le fondu vertical entre l’enregistrement d’origine et le piano MIDI. Le volume général apparaît de la même façon sur l’icône du haut-parleur. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
 
 Dans les commandes au-dessus des notes, **−** et **+** ajustent la vitesse de 25 à 100 % par pas de 5 points. Cliquez sur le pourcentage pour revenir à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
+
+Appuyez sur une note pour l’entendre avec sa durée et sa vélocité MIDI, même si vous relâchez immédiatement. Cela fonctionne aussi sur ses extrémités en mode édition. Sur le clavier, la durée de l’appui détermine celle du son. Maintenez le bouton de la souris ou le doigt appuyé et glissez sur les touches pour faire un glissando. Le volume général contrôle ces sons, indépendamment du réglage **Mix**.
 
 Sur les notes, tournez la molette vers le haut ou tirez les notes vers le bas pour avancer. Inversez le geste pour revenir en arrière. Un glissement rapide se prolonge brièvement. Immobilisez le pointeur avant de le relâcher pour vous arrêter précisément. Si la lecture était en cours, elle reprend à la nouvelle position.
 
@@ -46,7 +48,7 @@ Le navigateur charge le modèle et ONNX Runtime depuis la même origine au momen
 - L’audio est décodé en mono à 44,1 kHz. Un Web Worker calcule les spectrogrammes de Mel sur six fenêtres et traite des segments de 16 secondes espacés d’environ 8 secondes.
 - [L’export ONNX de Tuesday Crowd](https://huggingface.co/TuesdayCrowd/transkun-onnx/tree/b44598166715a50d863973a8ecbbdbbb392f08d6) fournit le réseau, les paramètres spectraux et les prédicteurs de vélocité et de temps. Le décodage de Viterbi et le raccord des segments sont réalisés en TypeScript.
 - Le navigateur tente WebGPU si un adaptateur est disponible. En cas d’échec du calcul, la transcription redémarre avec WebAssembly. Le traitement peut être long et requiert de la mémoire, surtout sur mobile.
-- Le fichier MIDI de type 0 conserve le temps joué à la milliseconde, les vélocités et les contrôleurs numériques de pédale forte (CC64) et douce (CC67). La grille de 120 BPM est une base de temps fixe. L’application ne déduit ni le tempo musical ni la mesure. L’aperçu utilise des échantillons courts et simule le maintien de la pédale forte.
+- Le fichier MIDI de type 0 conserve le temps joué à la milliseconde, les vélocités et les contrôleurs numériques de pédale forte (CC64) et douce (CC67). La grille de 120 BPM est une base de temps fixe. L’application ne déduit ni le tempo musical ni la mesure.
 - La présence de voix ou d’autres instruments, le bruit et la réverbération peuvent dégrader la transcription. Écoutez le résultat et corrigez les éventuelles erreurs dans un éditeur MIDI.
 
 ## Vérification et déploiement
@@ -70,4 +72,4 @@ Le dossier `build/` peut être servi à la racine d’un hébergement statique e
 - Transkun, Yujia Yan et contributeurs, [licence MIT](static/transkun/LICENSE). Export ONNX de Tuesday Crowd.
 - L’exemple audio du convertisseur utilise [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) d’Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Les [échantillons distribués par Tone.js](https://tonejs.github.io/audio/salamander/) ont été raccourcis, convertis en mono et réencodés, puis transposés et mixés.
 
-- Le lecteur et l’aperçu MIDI utilisent le preset stéréo « Nice Piano » de la banque fournie `static/piano/RolandNicePiano.sf2`. Le rendu Web Audio tient compte des six plages de vélocité, des filtres et du relâchement. Le fichier est servi avec le site. Vérifiez les droits de redistribution de cette banque avant une publication publique.
+- Le lecteur MIDI utilise le preset stéréo « Nice Piano » de la banque fournie `static/piano/RolandNicePiano.sf2`. Le rendu Web Audio tient compte des six plages de vélocité, des filtres et du relâchement. Le fichier est servi avec le site. Vérifiez les droits de redistribution de cette banque avant une publication publique.

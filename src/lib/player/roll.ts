@@ -8,6 +8,7 @@ const color = (pitch: number) => (pitch < 60 ? '#60decf' : '#bcf879');
 const visibleSeconds = 5;
 export const noteName = (pitch: number) => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
 export type Roll = ReturnType<typeof createRoll>;
+export type Point = { x: number; y: number };
 
 function keyboard(notes: Note[], width: number) {
 	let low = 60,
@@ -46,6 +47,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	let pixelsPerSecond = 0;
 	let cursor = 0;
 	let editing = false;
+	let pressed: number | undefined;
 	let selected: Note | undefined;
 	let preview: Note | undefined;
 	const visible: { note: Note; left: number; right: number; top: number; bottom: number }[] = [];
@@ -54,10 +56,48 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		return layout.keys.reduce((a, b) => (Math.abs(a.center - x) <= Math.abs(b.center - x) ? a : b));
 	}
 
+	function blackHeight() {
+		return keyHeight * 0.62;
+	}
+
+	function pianoKey({ x, y }: Point) {
+		if (x < 0 || x >= width || y < line || y >= height) return;
+		const covers = (key: (typeof layout.keys)[number]) => x >= key.x && x < key.x + key.w;
+		if (y < line + blackHeight()) {
+			const dark = layout.keys.find((key) => key.dark && covers(key));
+			if (dark) return dark.pitch;
+		}
+		return layout.keys.find((key) => !key.dark && covers(key))?.pitch;
+	}
+
+	// Pointer events may skip entire keys. Sample each interval between
+	// key boundaries, including the tips of the black keys on diagonal runs.
+	function glide(from: Point, to: Point) {
+		const dx = to.x - from.x,
+			dy = to.y - from.y;
+		const cuts = new Set([0, 1]);
+		function cut(t: number) {
+			if (t > 0 && t < 1) cuts.add(t);
+		}
+		if (dx)
+			for (const { x, w } of layout.keys) {
+				cut((x - from.x) / dx);
+				cut((x + w - from.x) / dx);
+			}
+		if (dy) for (const y of [line, line + blackHeight(), height]) cut((y - from.y) / dy);
+		const sorted = [...cuts].sort((a, b) => a - b);
+		const path = sorted.slice(1).map((end, i) => {
+			const t = (sorted[i] + end) / 2;
+			return pianoKey({ x: from.x + t * dx, y: from.y + t * dy });
+		});
+		path.push(pianoKey(to));
+		return path.filter((pitch, i) => i === 0 || pitch !== path[i - 1]);
+	}
+
 	// Use the very rectangles drawn on this frame, in CSS pixels. The start
 	// of each note is the lower edge, nearest the keyboard.
 	function hit(x: number, y: number, touch: boolean) {
-		if (!editing || y < 0 || y >= line) return;
+		if (y < 0 || y >= line) return;
 		const contains = (pad: number, pitch?: number) =>
 			visible.findLast(
 				(b) =>
@@ -73,7 +113,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		const start = Math.abs(y - box.bottom),
 			end = Math.abs(y - box.top);
 		let edge: Edge | undefined;
-		if (Math.min(start, end) <= (touch ? 12 : 7)) edge = start < end ? 'start' : 'end';
+		if (editing && Math.min(start, end) <= (touch ? 12 : 7)) edge = start < end ? 'start' : 'end';
 		return { note: box.note, edge };
 	}
 	function insertion(x: number, y: number) {
@@ -159,6 +199,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 
 		visible.length = 0;
 		const active = new Set<number>();
+		if (pressed !== undefined) active.add(pressed);
 		for (let i = cursor; i < notes.length; i++) {
 			const note = notes[i];
 			if (note.start > position + ahead) break;
@@ -176,8 +217,8 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 			ctx.globalAlpha = down ? 1 : 0.62 + (0.38 * velocity) / 127;
 			box(x, y, w, h, Math.min(4, w / 3), tint);
 			box(x + 1, y + 1, w - 2, Math.min(3, h - 2), 1, '#ffffff65');
+			visible.push({ note, left: x, right: x + w, top: y, bottom });
 			if (editing) {
-				visible.push({ note, left: x, right: x + w, top: y, bottom });
 				if (note === selected) {
 					ctx.strokeStyle = '#fff';
 					ctx.lineWidth = 2;
@@ -212,7 +253,7 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 		ctx.fillStyle = '#08090c';
 		ctx.fillRect(0, line, width, keyHeight);
 		for (const dark of [false, true]) {
-			const h = dark ? keyHeight * 0.62 : keyHeight - 3;
+			const h = dark ? blackHeight() : keyHeight - 3;
 			const surface = ctx.createLinearGradient(0, line, 0, line + h);
 			surface.addColorStop(0, dark ? '#07090e' : '#888c95');
 			surface.addColorStop(0.21, dark ? '#14171e' : '#d7dae0');
@@ -265,6 +306,12 @@ export function createRoll(canvas: HTMLCanvasElement, notes: Note[]) {
 	return {
 		draw,
 		hit,
+		pianoKey,
+		glide,
+		press(pitch?: number) {
+			pressed = pitch;
+			draw(current);
+		},
 		insertion,
 		edit(enabled: boolean, note?: Note, draft?: Note) {
 			editing = enabled;

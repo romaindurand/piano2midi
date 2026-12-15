@@ -12,22 +12,19 @@
 		FolderOpen,
 		Gpu,
 		Mic,
-		Music2,
 		Piano,
 		ShieldCheck,
-		Square,
 		Upload,
 		X,
 		FileAudio,
-		AudioLines,
-		RotateCcw
+		AudioLines
 	} from '@lucide/svelte';
 	import Player from '#lib/Player.svelte';
 	import Recorder from '#lib/Recorder.svelte';
 	import logo from '#lib/assets/favicon.svg';
 	import piano from '#lib/assets/piano.svg';
 	import demo from '#lib/demo.json';
-	import { decodeAudio, peaks, playPiano, sampleRate } from '#lib/audio.js';
+	import { decodeAudio, peaks, sampleRate } from '#lib/audio.js';
 	import { transcribe } from '#lib/transcription/client.js';
 	import type { Update } from '#lib/transcription/worker.js';
 
@@ -44,45 +41,18 @@
 	let pedalCount = $derived((result?.events.length ?? 0) - noteCount);
 	let midiUrl = $state('');
 	let midiName = $derived(clip?.file.name.replace(/\.[^.]*$/, '') + '.mid');
-	let preview = $state.raw<AudioContext>();
 	let original: HTMLAudioElement | undefined;
 	let help: HTMLDialogElement;
 	let input: HTMLInputElement;
 	let cancel: (() => void) | undefined;
 	let generation = 0;
 
-	function stopPreview() {
-		if (preview) void preview.close();
-		preview = undefined;
-	}
-
-	async function listen() {
-		if (preview) {
-			stopPreview();
-			return;
-		}
-		if (!result) return;
-		original?.pause();
-		const audio = new AudioContext();
-		preview = audio;
-		try {
-			await audio.resume();
-			await playPiano(audio, result.events, () => {
-				if (preview === audio) stopPreview();
-			});
-		} catch {
-			if (preview === audio) {
-				error = 'Aperçu indisponible. Le fichier MIDI reste téléchargeable.';
-				stopPreview();
-			}
-		}
-	}
-
 	function showClip(file: File, samples: Float32Array) {
 		clip = { file, samples, url: URL.createObjectURL(file), waveform: peaks(samples) };
 	}
 
 	function showResult(data: Extract<Update, { state: 'done' }>) {
+		mode = 'file';
 		result = data;
 		midiUrl = URL.createObjectURL(new Blob([data.midi], { type: 'audio/midi' }));
 	}
@@ -105,7 +75,6 @@
 		cancel?.();
 		cancel = undefined;
 		original = undefined;
-		stopPreview();
 		if (clip) URL.revokeObjectURL(clip.url);
 		if (midiUrl) URL.revokeObjectURL(midiUrl);
 		clip = undefined;
@@ -125,9 +94,15 @@
 		}
 	}
 
+	function cancelReading() {
+		generation++;
+		reading = false;
+	}
+
 	async function open(file?: File) {
-		clear();
-		const id = generation;
+		const id = ++generation;
+		error = '';
+		original?.pause();
 		reading = true;
 		try {
 			if (!file) {
@@ -136,7 +111,10 @@
 				file = new File([await response.blob()], 'Prélude en do.mp3', { type: 'audio/mpeg' });
 			}
 			const samples = await decodeAudio(file);
-			if (id === generation) showClip(file, samples);
+			if (id !== generation) return;
+			// Keep the previous MIDI available until the replacement decodes.
+			clear();
+			showClip(file, samples);
 		} catch (reason) {
 			if (id === generation)
 				error = reason instanceof Error ? reason.message : 'Impossible de lire ce fichier.';
@@ -169,10 +147,10 @@
 </script>
 
 <svelte:head>
-	<title>Piano2MIDI — Convertisseur audio en MIDI</title>
+	<title>Piano2MIDI — Conversion et édition MIDI</title>
 	<meta
 		name="description"
-		content="Convertissez un enregistrement de piano en fichier MIDI dans votre navigateur. Importez un fichier ou enregistrez votre piano au micro."
+		content="Transcrivez vos enregistrements de piano en MIDI et éditez les notes directement dans votre navigateur."
 	/>
 </svelte:head>
 
@@ -186,12 +164,7 @@
 </header>
 <main>
 	<section class="hero">
-		<div>
-			<h1>Du piano au <em>MIDI</em></h1>
-			<p>
-				Transformez vos enregistrements de piano en fichiers MIDI directement dans votre navigateur.
-			</p>
-		</div>
+		<h1>Transcrivez vos morceaux de piano en <em>MIDI</em> et éditez chaque note.</h1>
 		<img src={piano} alt="" width="550" height="270" />
 	</section>
 	<section class="card" aria-label="Convertisseur">
@@ -218,21 +191,83 @@
 			<div class="zone">
 				<AudioLines size={36} />
 				<h2 role="status">Décodage audio…</h2>
-				<button class="secondary" onclick={clear}>Annuler</button>
+				<button class="secondary" onclick={cancelReading}>Annuler</button>
 			</div>
-		{:else if clip}
+		{:else if mode === 'file' && (!clip || result)}
+			<input
+				hidden
+				type="file"
+				accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.webm"
+				{@attach (node: HTMLInputElement) => {
+					input = node;
+				}}
+				onchange={(e) => {
+					const file = e.currentTarget.files?.[0];
+					e.currentTarget.value = '';
+					if (file) void open(file);
+				}}
+			/>
+			<div
+				class={['zone drop', { dragging, compact: !!result }]}
+				role="group"
+				aria-label="Zone de dépôt audio"
+				ondragover={(e) => {
+					e.preventDefault();
+					dragging = true;
+				}}
+				ondragleave={(e) => {
+					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dragging = false;
+				}}
+				ondrop={(e) => {
+					e.preventDefault();
+					dragging = false;
+					const file = e.dataTransfer?.files[0];
+					if (file) void open(file);
+				}}
+			>
+				{#if !result}
+					<div class="illustration" aria-hidden="true">
+						<div class="file"><FileAudio size={36} strokeWidth={1.6} /></div>
+					</div>
+				{/if}
+				<div>
+					<h2>{dragging ? 'Déposez le fichier ici' : 'Glissez-déposez un fichier audio'}</h2>
+					<p>MP3, WAV, FLAC, M4A, OGG <span>·</span> 100 Mo max.</p>
+				</div>
+				<button class={result ? 'secondary' : 'primary'} onclick={() => input.click()}>
+					<FolderOpen size={19} />Parcourir les fichiers
+				</button>
+			</div>
+			{#if !clip}
+				<div class="example player">
+					<Player url="/prelude.mp3" name="Prélude en do" duration={10} waveform={demo} example />
+					<button class="sample" onclick={() => void open()}>
+						Essayer l’exemple <ArrowRight size={16} />
+					</button>
+				</div>
+			{/if}
+		{:else if mode === 'mic' && !clip}
+			<div class="zone">
+				<Recorder
+					onrecord={(file: File) => void open(file)}
+					onerror={(message: string) => (error = message)}
+				/>
+			</div>
+		{/if}
+		{#if clip}
 			<div class="loaded">
 				<div class="player">
-					<Player
-						onready={(audio: HTMLAudioElement) => {
-							original = audio;
-						}}
-						url={clip.url}
-						name={clip.file.name}
-						duration={clip.samples.length / sampleRate}
-						waveform={clip.waveform}
-						onplay={stopPreview}
-					/>
+					{#key clip.url}
+						<Player
+							onready={(audio: HTMLAudioElement) => {
+								original = audio;
+							}}
+							url={clip.url}
+							name={clip.file.name}
+							duration={clip.samples.length / sampleRate}
+							waveform={clip.waveform}
+						/>
+					{/key}
 					{#if !progress}<button class="icon" aria-label="Retirer le fichier" onclick={clear}>
 							<X size={19} />
 						</button>{/if}
@@ -274,15 +309,11 @@
 						<a class="primary" href={resolve('/player')}>
 							<Piano size={18} />Ouvrir dans le lecteur
 						</a>
-						<button class="secondary" onclick={() => void listen()}>
-							{#if preview}<Square size={15} />Arrêter{:else}<Music2 size={17} />Écouter le MIDI{/if}
-						</button>
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- local Blob URL -->
 						<a class="secondary" href={midiUrl} download={midiName}>
 							<Download size={18} />Télécharger le MIDI
 						</a>
 					</div>
-					<button class="again" onclick={clear}><RotateCcw size={14} />Nouvelle conversion</button>
 				{:else}
 					<h2>Prêt à convertir</h2>
 					<p>La première conversion charge le modèle sur votre appareil.</p>
@@ -290,60 +321,6 @@
 						<AudioLines size={19} />Convertir en MIDI
 					</button>
 				{/if}
-			</div>
-		{:else if mode === 'file'}
-			<input
-				hidden
-				type="file"
-				accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.webm"
-				{@attach (node: HTMLInputElement) => {
-					input = node;
-				}}
-				onchange={(e) => {
-					const file = e.currentTarget.files?.[0];
-					e.currentTarget.value = '';
-					if (file) void open(file);
-				}}
-			/>
-			<div
-				class={['zone drop', { dragging }]}
-				role="group"
-				aria-label="Zone de dépôt audio"
-				ondragover={(e) => {
-					e.preventDefault();
-					dragging = true;
-				}}
-				ondragleave={(e) => {
-					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dragging = false;
-				}}
-				ondrop={(e) => {
-					e.preventDefault();
-					dragging = false;
-					const file = e.dataTransfer?.files[0];
-					if (file) void open(file);
-				}}
-			>
-				<div class="illustration" aria-hidden="true">
-					<div class="file"><FileAudio size={36} strokeWidth={1.6} /></div>
-				</div>
-				<h2>{dragging ? 'Déposez le fichier ici' : 'Glissez-déposez un fichier audio'}</h2>
-				<p>MP3, WAV, FLAC, M4A, OGG <span>·</span> 100 Mo max.</p>
-				<button class="primary" onclick={() => input.click()}>
-					<FolderOpen size={19} />Parcourir les fichiers
-				</button>
-			</div>
-			<div class="example player">
-				<Player url="/prelude.mp3" name="Prélude en do" duration={10} waveform={demo} example />
-				<button class="sample" onclick={() => void open()}>
-					Essayer l’exemple <ArrowRight size={16} />
-				</button>
-			</div>
-		{:else}
-			<div class="zone">
-				<Recorder
-					onrecord={(file: File) => void open(file)}
-					onerror={(message: string) => (error = message)}
-				/>
 			</div>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -371,17 +348,15 @@
 		Si WebGPU échoue, la transcription redémarre sur le CPU avec WebAssembly. Même en mode GPU, le
 		processeur prépare l’audio et génère le MIDI.
 	</p>
-	<h3>3. Écoutez et téléchargez</h3>
+	<h3>3. Écoutez, éditez et téléchargez</h3>
 	<p>
-		Ouvrez le lecteur pour suivre les notes et mélanger le piano MIDI avec votre enregistrement.
-		Téléchargez le fichier .mid pour le conserver. Un accord dense ou du bruit peuvent entraîner des
-		erreurs de transcription.
+		Ouvrez le lecteur pour comparer le MIDI à votre enregistrement. Activez le mode édition pour
+		corriger les notes, puis téléchargez le fichier .mid pour le conserver.
 	</p>
 	<p class="credits">
 		Modèle <a href="https://github.com/Yujia-Yan/Transkun">Transkun</a> de Yujia Yan ·
 		<a href="https://huggingface.co/TuesdayCrowd/transkun-onnx">Export ONNX</a>
-		de Tuesday Crowd. Le lecteur et l’aperçu MIDI utilisent Roland Nice Piano. Exemple audio réalisé à
-		partir du
+		de Tuesday Crowd. Le lecteur MIDI utilise Roland Nice Piano. Exemple audio réalisé à partir du
 		<a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a>
 		d’Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> (extraits réencodés,
 		transposés et mixés).

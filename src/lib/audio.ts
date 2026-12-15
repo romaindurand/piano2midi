@@ -1,6 +1,3 @@
-import { loadPiano, soundNote } from './player/piano';
-import type { PerformanceEvent } from './transcription/decode';
-
 export const maxSeconds = 600;
 export const sampleRate = 44100;
 
@@ -36,34 +33,4 @@ export function peaks(samples: Float32Array) {
 	});
 	const max = Math.max(...heights, 0.001);
 	return heights.map((value) => Math.max(4, (100 * value) / max));
-}
-
-// Short preview on the conversion page, using the same piano as the player.
-export async function playPiano(
-	context: AudioContext,
-	events: PerformanceEvent[],
-	onend: () => void
-) {
-	const samples = await loadPiano(context);
-	if (context.state === 'closed') return;
-	const zero = context.currentTime + 0.05;
-	const sustain = events.filter((e) => e.pitch === -64);
-	let last = 0;
-	let finalNode: AudioBufferSourceNode | undefined;
-	for (const { start, end, pitch, velocity } of events) {
-		if (pitch < 0) continue;
-		const release = sustain.find((p) => p.start <= end && p.end > end)?.end ?? end;
-		const voice = soundNote(
-			context.destination,
-			samples,
-			{ pitch, start, end, velocity },
-			release,
-			zero
-		);
-		if (voice && voice.finish > last) {
-			last = voice.finish;
-			finalNode = voice.node;
-		}
-	}
-	if (finalNode) finalNode.onended = onend;
 }

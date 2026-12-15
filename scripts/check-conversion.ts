@@ -22,15 +22,25 @@ try {
 		});
 		await page.goto(origin, { waitUntil: 'networkidle' });
 		assert(await page.evaluate(() => crossOriginIsolated));
+		const drop = page.getByRole('group', { name: 'Zone de dépôt audio' });
+		assert(await drop.isVisible());
 		await page.setInputFiles('input[type=file]', 'static/prelude.mp3');
 		await page.getByRole('button', { name: 'Convertir en MIDI' }).click();
 		const engine = page.getByText('CPU · WebAssembly', { exact: true });
 		await engine.waitFor();
 		assert(await page.getByRole('progressbar').isVisible());
+		assert(!(await drop.isVisible()));
 		const link = page.getByRole('link', { name: 'Télécharger le MIDI' });
 		await link.or(page.getByRole('alert')).waitFor({ timeout: 120_000 });
 		assert(await link.isVisible(), await page.locator('body').innerText());
 		assert(await engine.isVisible());
+		const dropBox = await drop.boundingBox();
+		const audioBox = await page.getByText('Audio original', { exact: true }).boundingBox();
+		assert(dropBox && audioBox && dropBox.y + dropBox.height <= audioBox.y);
+		assert.equal(
+			await page.getByRole('button', { name: /Écouter le MIDI|Nouvelle conversion/ }).count(),
+			0
+		);
 		const download = page.waitForEvent('download');
 		await link.click();
 		const file = await download;
@@ -44,19 +54,28 @@ try {
 			[48, 64, 67, 72, 76]
 		);
 
+		const soundfont = page.waitForResponse((response) =>
+			response.url().endsWith('/RolandNicePiano.sf2')
+		);
 		await page.getByRole('link', { name: 'Ouvrir dans le lecteur' }).click();
 		const mixButton = page.getByRole('button', { name: 'Mix', exact: true });
 		const mix = page.getByRole('slider', { name: /Fondu/ });
 		await mixButton.hover();
 		await mix.waitFor();
 		assert.equal(await mix.inputValue(), '50');
-		const soundfont = page.waitForResponse((response) =>
-			response.url().endsWith('/RolandNicePiano.sf2')
-		);
+		assert((await soundfont).ok());
 		const canvas = page.locator('canvas');
 		const before = await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+		const keyboard = await canvas.boundingBox();
+		assert(keyboard);
+		const bottom = keyboard.y + keyboard.height;
+		await page.mouse.move(keyboard.x + keyboard.width / 2, bottom - 35);
+		await page.mouse.down();
+		await page.mouse.move(keyboard.x + keyboard.width / 2 + 150, bottom - 5);
+		assert.notEqual(await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), before);
+		await page.mouse.up();
+		assert.equal(await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), before);
 		await page.getByRole('button', { name: 'Lecture', exact: true }).click();
-		assert((await soundfont).ok());
 		const pause = page.getByRole('button', { name: 'Pause', exact: true });
 		await pause.waitFor();
 		await page.waitForFunction(
@@ -155,6 +174,29 @@ try {
 		assert.equal(await mixButton.count(), 0);
 		await page.getByRole('link', { name: 'Convertisseur' }).click();
 		await link.waitFor();
+
+		// Back from the player, keep the previous download if decoding fails.
+		await drop.waitFor();
+		const previous = await link.getAttribute('href');
+		await page.setInputFiles('input[type=file]', {
+			name: 'illisible.mp3',
+			mimeType: 'audio/mpeg',
+			buffer: Buffer.from('invalid')
+		});
+		await page.getByRole('alert').waitFor();
+		assert.equal(await link.getAttribute('href'), previous);
+		await drop.evaluate(async (element) => {
+			const audio = await (await fetch('/prelude.mp3')).blob();
+			const dataTransfer = new DataTransfer();
+			dataTransfer.items.add(new File([audio], 'autre.mp3', { type: 'audio/mpeg' }));
+			element.dispatchEvent(
+				new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true })
+			);
+		});
+		await page.getByText('autre.mp3', { exact: true }).waitFor();
+		assert(await page.getByRole('button', { name: 'Convertir en MIDI' }).isVisible());
+		assert(!(await link.isVisible()));
+		assert(!(await engine.isVisible()));
 		assert.deepEqual(unexpected, []);
 		console.log('Conversion locale vérifiée sur le prélude,', notes.length, 'notes.');
 	} finally {

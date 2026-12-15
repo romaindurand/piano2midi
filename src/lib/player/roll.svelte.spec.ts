@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
+import { encodeMidi } from '../transcription/midi';
+import { MidiEditor } from './editor';
+import { attachNoteGestures } from './note-gestures';
 import { createRoll } from './roll';
+import { readScore } from './score';
 
 it('stretches notes and second markers together while keeping the same pixel speed', async () => {
 	const canvas = document.createElement('canvas');
@@ -45,7 +49,7 @@ it('targets the visible ends of a note in edit mode, including after scrolling a
 		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
 		// 52 white keys, C4 is the 24th. The keyboard starts at y = 400.
 		const x = 470;
-		expect(roll.hit(x, 320, false)).toBeUndefined();
+		expect(roll.hit(x, 320, false)).toEqual({ note, edge: undefined });
 		roll.edit(true);
 		expect(roll.hit(x, 320, false)).toEqual({ note, edge: 'start' });
 		expect(roll.hit(x, 282, false)).toEqual({ note, edge: 'end' });
@@ -55,7 +59,67 @@ it('targets the visible ends of a note in edit mode, including after scrolling a
 		expect(roll.hit(x, 282, true)).toEqual({ note, edge: 'end' });
 		expect(roll.hit(x, 420, true)).toBeUndefined();
 		roll.edit(false);
-		expect(roll.hit(x, 360, true)).toBeUndefined();
+		expect(roll.hit(x, 360, true)).toEqual({ note, edge: undefined });
+	} finally {
+		roll.destroy();
+		canvas.remove();
+	}
+});
+
+it('sounds the note on pointerdown on either handle or the body, before selection', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:1040px;height:500px';
+	document.body.append(canvas);
+	// Synthetic events have no native pointer to capture.
+	canvas.setPointerCapture = vi.fn();
+	const score = readScore(encodeMidi([{ pitch: 60, velocity: 72, start: 1, end: 1.5 }]));
+	const roll = createRoll(canvas, score.notes);
+	const play = vi.fn(),
+		select = vi.fn();
+	const detach = attachNoteGestures(canvas, roll, new MidiEditor(score), {
+		play,
+		select,
+		begin: vi.fn(),
+		change: vi.fn(),
+		refresh: vi.fn()
+	});
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		roll.edit(true);
+		const { left, top } = canvas.getBoundingClientRect();
+		for (const y of [282, 300, 320]) {
+			const pointer = { isPrimary: true, clientX: left + 470, clientY: top + y };
+			canvas.dispatchEvent(new PointerEvent('pointerdown', pointer));
+			expect(play).toHaveBeenCalledExactlyOnceWith(score.notes[0]);
+			expect(select).not.toHaveBeenCalled();
+			canvas.dispatchEvent(new PointerEvent('pointerup', pointer));
+			expect(play).toHaveBeenCalledOnce();
+			expect(select).toHaveBeenCalledOnce();
+			play.mockClear();
+			select.mockClear();
+		}
+	} finally {
+		detach();
+		roll.destroy();
+		canvas.remove();
+	}
+});
+
+it('follows white and black key surfaces even when a single move skips several keys', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.style.cssText = 'width:1040px;height:500px';
+	document.body.append(canvas);
+	const roll = createRoll(canvas, []);
+	try {
+		await vi.waitFor(() => expect(roll.pixelsPerSecond).toBeGreaterThan(0));
+		const c = { x: 470, y: 430 };
+		const f = { x: 530, y: 430 };
+		expect(roll.pianoKey({ x: 479, y: 460 })).toBe(61);
+		expect(roll.pianoKey({ x: 479, y: 465 })).toBe(60);
+		expect(roll.glide(c, f)).toEqual([60, 61, 62, 63, 64, 65]);
+		expect(roll.glide({ ...f, y: 480 }, { ...c, y: 480 })).toEqual([65, 64, 62, 60]);
+		expect(roll.glide(c, { x: 490, y: 490 })).toEqual([60, 61, 62]);
+		expect(roll.glide(c, { ...c, y: 360 })).toEqual([60, undefined]);
 	} finally {
 		roll.destroy();
 		canvas.remove();

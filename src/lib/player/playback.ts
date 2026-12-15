@@ -1,7 +1,7 @@
 import { sampleRate } from '../audio';
-import { loadPiano, soundNote, type Piano } from './piano';
+import { pressKey, soundNote, type Piano } from './piano';
 import { createStretch, stretchLookahead } from './stretch';
-import type { Score } from './score';
+import type { Note, Score } from './score';
 
 // Both sources use the same AudioContext clock. Seeking changes their common
 // time origin, and the canvas reads this clock instead of counting frames.
@@ -12,6 +12,10 @@ export class Playback {
 	private readonly master = this.context.createGain();
 	private readonly sources = new Set<AudioBufferSourceNode>();
 	private readonly score: Score;
+	private readonly bank: Promise<Piano>;
+	private held?: { release?: () => void };
+	private nextAttack = 0;
+	prepared = false;
 	private samples: Piano = [];
 	private recording?: AudioBuffer;
 	private stretch?: Awaited<ReturnType<typeof createStretch>>;
@@ -21,8 +25,10 @@ export class Playback {
 	private previousSpeed = 0;
 	private timer?: ReturnType<typeof setInterval>;
 
-	constructor(score: Score) {
+	constructor(score: Score, bank: Promise<Piano>, volume: number) {
 		this.score = score;
+		this.bank = bank;
+		this.master.gain.value = volume;
 		this.piano.connect(this.master);
 		this.original.connect(this.master);
 		this.master.connect(this.context.destination);
@@ -30,7 +36,7 @@ export class Playback {
 
 	async prepare(file?: File) {
 		const [samples, audio] = await Promise.all([
-			loadPiano(this.context),
+			this.bank,
 			file?.arrayBuffer().then((data) => this.context.decodeAudioData(data)),
 			this.context.resume()
 		]);
@@ -40,7 +46,36 @@ export class Playback {
 			// Native playback remains usable if the host disallows AudioWorklet.
 			this.stretch = await createStretch(this.context, audio).catch(() => undefined);
 		}
+		this.prepared = true;
 		return !audio || !!this.stretch;
+	}
+
+	releaseKey() {
+		this.held?.release?.();
+		this.held = undefined;
+	}
+
+	// Auditions share the master volume but remain independent of the song's
+	// transport and crossfade. A quick tap can end while the bank is loading.
+	async audition(target: number | Note) {
+		this.releaseKey();
+		const key = typeof target === 'number' ? {} : undefined;
+		this.held = key;
+		if (this.context.state === 'suspended') await this.context.resume();
+		const piano = await this.bank;
+		if (this.context.state === 'closed') return;
+		const now = this.context.currentTime;
+		if (typeof target !== 'number') {
+			// Start at the attack and release at the drawn end, without the sustain pedal.
+			soundNote(this.master, piano, target, target.end, now - target.start);
+			return;
+		}
+		const when = Math.max(now, this.nextAttack);
+		// Separate attacks delivered by one pointer event, keeping latency bounded.
+		this.nextAttack = when + 0.006 / (1 + (when - now) * 100);
+		const release = pressKey(this.master, piano, target, 85, when);
+		if (this.held && this.held === key) this.held.release = release;
+		else release?.();
 	}
 
 	// The scheduled tempo becomes audible only after the worklet lookahead.
