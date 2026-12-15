@@ -28,6 +28,14 @@ Activez le crayon **Édition** pour modifier un MIDI importé, une transcription
 - Utilisez **Ctrl+Z** pour annuler et **Ctrl+Y** pour rétablir, ou les deux flèches à côté du crayon.
 - Une pastille et un halo verts signalent des changements depuis le dernier téléchargement. Téléchargez le MIDI pour conserver les modifications avant d’ouvrir un autre fichier ou de quitter le lecteur. L’historique reste disponible après le téléchargement.
 
+### Spectrogramme de l’original
+
+Après une conversion, ouvrez le lecteur et activez **Édition**, puis **Spectrogramme** (icône d’onde sonore). Le temps monte depuis le clavier et chaque fréquence est alignée sur sa touche, avec le la4 à 440 Hz. Les zones claires indiquent les fréquences les plus fortes. Les notes MIDI restent modifiables et deviennent translucides.
+
+La grille glisse vers la gauche pendant le calcul. Dès que la grille est sortie et que la portion visible de l’audio est prête, les sons apparaissent des plus forts aux plus faibles en 1,5 seconde. À la désactivation, les sons les plus forts disparaissent en dernier, puis la grille revient.
+
+Pour vérifier une note manquante, écoutez l’original et cherchez une bande lumineuse sans note superposée. Une note de piano produit aussi des harmoniques plus aiguës. Double-cliquez ou touchez deux fois à la base de la bande pour ajouter la note. L’analyse se fait dans le navigateur à partir de l’enregistrement original. Un fichier MIDI ouvert seul ne contient pas cet enregistrement.
+
 ### Séparation des mains
 
 En mode **Édition**, activez les ciseaux **Séparer les mains**. La ligne part d’un point fixe entre si3 (B3) et do4 (C4) au début du morceau. Cliquez ou touchez la zone des notes pour poser des points. Ils sont reliés dans l’ordre du morceau et la ligne continue à la verticale après le dernier point.

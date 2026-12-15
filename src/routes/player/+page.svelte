@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import {
 		ArrowLeft,
+		AudioLines,
 		ChevronDown,
 		Pencil,
 		ScissorsLineDashed,
@@ -26,7 +27,8 @@
 	} from '@lucide/svelte';
 	import logo from '#lib/assets/favicon.svg';
 	import { time, sampleRate } from '#lib/audio.js';
-	import { getSession } from '#lib/player/session.js';
+	import { getSession, type Recording } from '#lib/player/session.js';
+	import { createSpectrogram, type Spectrogram } from '#lib/player/spectrogram.js';
 	import Mixer from '#lib/player/Mixer.svelte';
 	import { MidiEditor } from '#lib/player/editor.js';
 	import { attachDividerGestures } from '#lib/player/divider-gestures.js';
@@ -39,14 +41,14 @@
 	import { createRoll, noteName } from '#lib/player/roll.js';
 	import { example } from '#lib/player/example.js';
 
-	type Song = { name: string; score: Score; original?: File; demo?: boolean };
+	type Song = { name: string; score: Score; original?: Recording; demo?: boolean };
 	const session = getSession();
 	function initialSong(): Song {
 		const take = session.take;
 		if (!take) return { name: 'Éclats d’aube', score: example(), demo: true };
 		const score = readScore(take.result.midi);
 		score.duration = Math.max(score.duration, take.samples.length / sampleRate);
-		return { name: take.file.name.replace(/\.[^.]*$/, ''), score, original: take.file };
+		return { name: take.file.name.replace(/\.[^.]*$/, ''), score, original: take };
 	}
 
 	let song = $state.raw(initialSong());
@@ -61,6 +63,8 @@
 	let speed = $state(100);
 	let pedalMode = $state<PedalMode>('off');
 	let editing = $state(false);
+	let spectrogram: Spectrogram | undefined;
+	let showingSpectrum = $state(false);
 	let splitting = $state(false);
 	let editor = untrack(() => new MidiEditor(song.score));
 	let status = $state.raw(editor.status);
@@ -116,6 +120,7 @@
 		const score = song.score;
 		const view = createRoll(canvas, score.notes, {
 			getDivider: () => score.divider,
+			getSpectrogram: () => spectrogram,
 			splitting,
 			pedals: score.pedals,
 			pedalMode: untrack(() => pedalMode)
@@ -177,6 +182,7 @@
 	}
 	onDestroy(() => {
 		loadId++;
+		spectrogram?.destroy();
 		dispose();
 	});
 
@@ -248,7 +254,7 @@
 			if (!audio.prepared) {
 				loading = true;
 				try {
-					const available = await audio.prepare(song.original);
+					const available = await audio.prepare(song.original?.file);
 					if (audio !== playback) return;
 					canStretch = available;
 					if (!available) {
@@ -315,7 +321,38 @@
 		if (scrubbing) seek(position);
 		closeSelection();
 		splitting = false;
+		if (showingSpectrum) setSpectrum(false);
 		editing = !editing;
+	}
+	function clearSpectrogram() {
+		showingSpectrum = false;
+		spectrogram?.destroy();
+		spectrogram = undefined;
+	}
+	function setSpectrum(enabled: boolean) {
+		if (!editing || !song.original) return;
+		if (scrubbing) seek(position);
+		closeSelection();
+		showingSpectrum = enabled;
+		if (spectrogram) return spectrogram.setVisible(enabled);
+		if (!enabled) return;
+		error = '';
+		function failed() {
+			clearSpectrogram();
+			roll?.draw(position, rate);
+			error = 'Impossible d’afficher le spectrogramme de cet enregistrement.';
+		}
+		try {
+			spectrogram = createSpectrogram(
+				song.original.samples,
+				() => roll?.draw(position, rate),
+				failed,
+				clearSpectrogram
+			);
+			roll?.draw(position, rate);
+		} catch {
+			failed();
+		}
 	}
 	function toggleSplit() {
 		if (scrubbing) seek(position);
@@ -380,6 +417,7 @@
 			error = '';
 			selection = undefined;
 			editing = false;
+			clearSpectrogram();
 			splitting = false;
 			editor = new MidiEditor(score);
 			status = editor.status;
@@ -588,6 +626,19 @@
 					<Pencil size={17} /><span>Édition</span>
 				</button>
 				{#if editing}
+					{#if song.original}
+						<button
+							class="spectrum"
+							aria-label="Spectrogramme"
+							aria-pressed={showingSpectrum}
+							title={showingSpectrum
+								? 'Afficher les repères de temps'
+								: 'Afficher le spectrogramme de l’original'}
+							onclick={() => setSpectrum(!showingSpectrum)}
+						>
+							<AudioLines size={20} />
+						</button>
+					{/if}
 					<button
 						class="split"
 						aria-label="Séparer les mains"
@@ -688,7 +739,11 @@
 		</div>
 	</section>
 	<div class="details">
-		<span class="instrument-name"><Piano size={16} />Roland Nice Piano</span>
+		{#if showingSpectrum}
+			<span class="instrument-name">Faible <i class="intensity"></i> Fort</span>
+		{:else}
+			<span class="instrument-name"><Piano size={16} />Roland Nice Piano</span>
+		{/if}
 		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
 		{#if pedalMode !== 'off' && !song.score.pedals.length}
 			<span class="no-pedal" role="status">Aucun appui de pédale dans ce MIDI</span>
@@ -696,9 +751,11 @@
 		<span class="hint">
 			{splitting
 				? 'Cliquez pour placer un point · Glissez pour le déplacer · Clic droit ou double tap pour le supprimer'
-				: editing
-					? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
-					: 'Glissez un fichier .mid ou .midi sur la page'}
+				: showingSpectrum
+					? 'Les harmoniques sont aussi visibles · Double-cliquez pour ajouter une note'
+					: editing
+						? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
+						: 'Glissez un fichier .mid ou .midi sur la page'}
 		</span>
 	</div>
 	{#if dropping}<div class="drop" role="status">
@@ -933,7 +990,8 @@
 		border: 1px solid #44474d;
 		border-radius: 9px;
 	}
-	.controls .split {
+	.controls .split,
+	.controls .spectrum {
 		width: 36px;
 		border: 1px solid transparent;
 		border-radius: 9px;
@@ -943,6 +1001,11 @@
 		border-color: #bef87877;
 		background: #bef87817;
 		color: var(--lime);
+	}
+	.spectrum[aria-pressed='true'] {
+		border-color: #c09aff99;
+		background: #ac73ff24;
+		color: #d3baff;
 	}
 	.history button:disabled {
 		opacity: 0.35;
@@ -1085,6 +1148,12 @@
 	.details span {
 		gap: 8px;
 	}
+	.intensity {
+		width: 84px;
+		height: 7px;
+		background: linear-gradient(90deg, #261e4e, #5f36aa, #c14ec2, #ff999e, #fff2d1);
+		border-radius: 4px;
+	}
 	.details .hint {
 		margin-left: auto;
 	}
@@ -1223,7 +1292,7 @@
 			justify-content: space-between;
 		}
 	}
-	@media (min-width: 871px) and (max-width: 1000px), (max-width: 419px) {
+	@media (min-width: 871px) and (max-width: 1000px), (max-width: 449px) {
 		.pedal span {
 			display: none;
 		}
@@ -1240,6 +1309,12 @@
 		}
 		.tools {
 			gap: 4px;
+		}
+		.tools:has(.spectrum) {
+			gap: 0;
+		}
+		.tools:has(.spectrum) :is(.edit, .split, .spectrum) {
+			width: 30px;
 		}
 	}
 	@media (max-height: 500px) {

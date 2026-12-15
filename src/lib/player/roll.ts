@@ -3,6 +3,7 @@ import type { Edge } from './editor';
 import { boundary, initialDivider, isLeft, keyCenter, type Divider } from './hands';
 import { drawPedals, drawPedalKey, pedalModes, sustainSpans, type PedalMode } from './pedal';
 import type { Note, Score } from './score';
+import type { Spectrogram } from './spectrogram';
 
 const black = (pitch: number) => [1, 3, 6, 8, 10].includes(pitch % 12);
 const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
@@ -49,6 +50,7 @@ function keyboard(
 
 type RollOptions = {
 	getDivider?: () => Divider;
+	getSpectrogram?: () => Spectrogram | undefined;
 	splitting?: boolean;
 	pedals?: Score['pedals'];
 	pedalMode?: PedalMode;
@@ -59,6 +61,7 @@ export function createRoll(
 	notes: Note[],
 	{
 		getDivider = () => initialDivider,
+		getSpectrogram,
 		splitting = false,
 		pedals = [],
 		pedalMode = 'off'
@@ -261,6 +264,7 @@ export function createRoll(
 		ctx.beginPath();
 		ctx.rect(0, 0, width, line);
 		ctx.clip();
+		const spectrum = getSpectrogram?.()?.draw(ctx, position, scale, line, layout) ?? 0;
 		const pedalDown =
 			pedalProgress > 0 &&
 			drawPedals(
@@ -277,23 +281,28 @@ export function createRoll(
 		ctx.rect(0, 0, pianoWidth, line);
 		ctx.clip();
 
-		for (const { dark, pitch, x, w } of keys) {
-			if (dark) {
-				ctx.fillStyle = '#00000021';
-				ctx.fillRect(x, 0, w, line);
-			} else if (pitch % 12 === 0 || pitch % 12 === 5) {
-				ctx.fillStyle = pitch % 12 === 0 ? '#ffffff19' : '#ffffff09';
-				ctx.fillRect(Math.round(x), 0, 1, line);
+		if (spectrum < 1) {
+			ctx.save();
+			ctx.translate(-pianoWidth * spectrum, 0);
+			for (const { dark, pitch, x, w } of keys) {
+				if (dark) {
+					ctx.fillStyle = '#00000021';
+					ctx.fillRect(x, 0, w, line);
+				} else if (pitch % 12 === 0 || pitch % 12 === 5) {
+					ctx.fillStyle = pitch % 12 === 0 ? '#ffffff19' : '#ffffff09';
+					ctx.fillRect(Math.round(x), 0, 1, line);
+				}
 			}
-		}
-		ctx.font = '11px monospace';
-		ctx.textAlign = 'left';
-		for (let second = Math.floor(position) + 1; second <= position + ahead; second++) {
-			const y = Math.round(line - (second - position) * scale);
-			ctx.fillStyle = '#ffffff10';
-			ctx.fillRect(0, y, pianoWidth, 1);
-			ctx.fillStyle = '#858994';
-			ctx.fillText(time(second), 10, y - 7);
+			ctx.font = '11px monospace';
+			ctx.textAlign = 'left';
+			for (let second = Math.floor(position) + 1; second <= position + ahead; second++) {
+				const y = Math.round(line - (second - position) * scale);
+				ctx.fillStyle = '#ffffff10';
+				ctx.fillRect(0, y, pianoWidth, 1);
+				ctx.fillStyle = '#858994';
+				ctx.fillText(time(second), 10, y - 7);
+			}
+			ctx.restore();
 		}
 
 		visible.length = 0;
@@ -314,8 +323,19 @@ export function createRoll(
 			const tint = color(points, pitch, start);
 			const down = start <= position;
 			if (down) active.set(pitch, tint);
-			ctx.globalAlpha = down ? 1 : 0.62 + (0.38 * velocity) / 127;
+			const opacity = down ? 1 : 0.62 + (0.38 * velocity) / 127;
+			ctx.globalAlpha = (1 - 0.6 * spectrum) * opacity;
 			box(x, y, w, h, Math.min(4, w / 3), tint);
+			if (spectrum > 0) {
+				ctx.globalAlpha = 0.9 * spectrum;
+				ctx.strokeStyle = '#09091c99';
+				ctx.lineWidth = 3;
+				ctx.stroke();
+				ctx.strokeStyle = tint;
+				ctx.lineWidth = 1.3;
+				ctx.stroke();
+				ctx.globalAlpha = opacity + (0.9 - opacity) * spectrum;
+			}
 			box(x + 1, y + 1, w - 2, Math.min(3, h - 2), 1, '#ffffff65');
 			visible.push({ note, left: x, right: x + w, top: y, bottom });
 			if (editing) {
@@ -329,25 +349,34 @@ export function createRoll(
 				if (h >= 12) {
 					const grip = Math.min(10, w * 0.65);
 					for (const edge of [y + 3, bottom - 4]) {
-						box(x + (w - grip) / 2, edge, grip, 1.5, 0.75, '#15212999');
+						box(x + (w - grip) / 2, edge, grip, 1.5, 0.75, spectrum > 0.5 ? tint : '#15212999');
 					}
 				}
 			}
 			if (w > 14 && h >= (editing ? 29 : 22)) {
 				ctx.font = 'bold 10px sans-serif';
-				ctx.fillStyle = '#0c191c';
+				ctx.fillStyle = spectrum > 0.5 ? '#ffffff' : '#0c191c';
 				ctx.textAlign = 'center';
 				const name = names[pitch % 12];
-				if (ctx.measureText(name).width < w - 1)
-					ctx.fillText(name, x + w / 2, bottom - (editing ? 10 : 7));
+				if (ctx.measureText(name).width < w - 1) {
+					const baseline = bottom - (editing ? 10 : 7);
+					if (spectrum > 0.5) {
+						ctx.strokeStyle = '#09091ccc';
+						ctx.lineWidth = 2;
+						ctx.strokeText(name, x + w / 2, baseline);
+					}
+					ctx.fillText(name, x + w / 2, baseline);
+				}
 			}
 		}
 		ctx.globalAlpha = 1;
-		const fade = ctx.createLinearGradient(0, 0, 0, line * 0.18);
-		fade.addColorStop(0, '#111317db');
-		fade.addColorStop(1, '#11131700');
-		ctx.fillStyle = fade;
-		ctx.fillRect(0, 0, width, line * 0.18);
+		if (spectrum < 1) {
+			const fade = ctx.createLinearGradient(0, 0, 0, line * 0.18);
+			fade.addColorStop(0, '#111317db');
+			fade.addColorStop(1, '#11131700');
+			ctx.fillStyle = fade;
+			ctx.fillRect(0, 0, pianoWidth * (1 - spectrum), line * 0.18);
+		}
 		if (splitting) drawDivider(points, position + ahead);
 		ctx.restore();
 
