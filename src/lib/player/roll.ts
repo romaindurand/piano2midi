@@ -408,13 +408,12 @@ export function createRoll(
 			}
 		}
 		ctx.globalAlpha = 1;
-		if (spectrum < 1) {
-			const fade = ctx.createLinearGradient(0, 0, 0, line * 0.18);
-			fade.addColorStop(0, '#111317db');
-			fade.addColorStop(1, '#11131700');
-			ctx.fillStyle = fade;
-			ctx.fillRect(0, 0, pianoWidth * (1 - spectrum), line * 0.18);
-		}
+		const fadeHeight = line * 0.18;
+		const fade = ctx.createLinearGradient(0, 0, 0, fadeHeight);
+		fade.addColorStop(0, '#111317db');
+		fade.addColorStop(1, '#11131700');
+		ctx.fillStyle = fade;
+		ctx.fillRect(0, 0, pianoWidth, fadeHeight);
 		if (splitting) drawDivider(points, position + ahead);
 		ctx.restore();
 

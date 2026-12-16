@@ -28,7 +28,14 @@ it('keeps the original spectrum under editable notes across tiles, seeks, speed 
 	try {
 		roll.edit(true);
 		// A4 at 0.75s and F4 at 4.75s. The second tone is in a different tile.
-		await vi.waitFor(() => expect(red(530, 20)).toBeGreaterThan(200), { timeout: 5000 });
+		// The same F4 peak is dimmed at the top and fully lit after scrolling.
+		await vi.waitFor(() => expect(red(530, 20)).toBeGreaterThan(90), { timeout: 5000 });
+		expect(red(530, 20)).toBeLessThan(130);
+		position = 1;
+		roll.draw(position, rate);
+		expect(red(530, 100)).toBeGreaterThan(200);
+		position = 0;
+		roll.draw(position, rate);
 		expect(failed).not.toHaveBeenCalled();
 		expect(red(570, 340)).toBeGreaterThan(red(570, 300) + 80);
 		expect(roll.hit(570, 340, false)?.note).toBe(note);
