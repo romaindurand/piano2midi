@@ -74,7 +74,7 @@
 				class="trigger"
 				aria-expanded={open === 'mix'}
 				onclick={(e) => {
-					if (e instanceof PointerEvent && e.pointerType === 'mouse') open = 'mix';
+					if (e instanceof PointerEvent && e.pointerType === 'mouse') setMix(mix <= 50 ? 100 : 0);
 					else toggle('mix');
 				}}
 			>

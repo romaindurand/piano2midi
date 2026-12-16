@@ -130,6 +130,16 @@ try {
 		await mixButton.hover();
 		const mixBox = await mix.boundingBox();
 		assert(mixBox && mixBox.height > mixBox.width);
+		await mixButton.click();
+		assert.equal(await mix.inputValue(), '100');
+		await mixButton.click();
+		assert.equal(await mix.inputValue(), '0');
+		await mixButton.click();
+		assert.equal(await mix.inputValue(), '100');
+		await mix.fill('25');
+		assert.equal(await mix.inputValue(), '25');
+		await mixButton.click();
+		assert.equal(await mix.inputValue(), '100');
 		await mix.press('Home');
 		assert.equal(await mix.inputValue(), '0');
 		await mix.press('End');
