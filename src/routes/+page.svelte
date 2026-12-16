@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { fly, slide } from 'svelte/transition';
 	import { resolve } from '$app/paths';
 	import { onDestroy, onMount } from 'svelte';
 	import { getSession, type Recording } from '#lib/player/session.js';
@@ -29,6 +31,10 @@
 	import ConversionProgress from '#lib/transcription/ConversionProgress.svelte';
 	import type { Update } from '#lib/transcription/worker.js';
 
+	const enter = $derived(
+		prefersReducedMotion.current ? { duration: 0 } : { duration: 240, delay: 140, y: 10 }
+	);
+	const leave = $derived(prefersReducedMotion.current ? { duration: 0 } : { duration: 140, y: -6 });
 	let mode = $state<'file' | 'mic'>('file');
 	let dragging = $state(false);
 	let error = $state('');
@@ -128,7 +134,12 @@
 		if (!clip) return;
 		original?.pause();
 		error = '';
-		progress = { state: 'progress', percent: 0, label: 'Préparation' };
+		progress = {
+			state: 'progress',
+			phase: 'loading',
+			percent: undefined,
+			label: 'Chargement de Transkun V2'
+		};
 		cancel = transcribe(clip.samples, (data) => {
 			if (data.state === 'progress') {
 				progress = data;
@@ -144,6 +155,7 @@
 			session.take = { file: clip.file, samples: clip.samples, result: data };
 			progress = {
 				state: 'progress',
+				phase: 'analysis',
 				percent: 100,
 				label: 'Création du MIDI',
 				engine: data.engine
@@ -251,7 +263,10 @@
 				</button>
 			</div>
 			{#if !clip}
-				<div class="example player">
+				<div
+					class="example player"
+					out:slide|global={{ duration: prefersReducedMotion.current ? 0 : 160 }}
+				>
 					<Player url="/prelude.mp3" name="Prélude en do" duration={10} waveform={demo} example />
 					<button class="sample" onclick={() => void open()}>
 						Essayer l’exemple <ArrowRight size={16} />
@@ -268,7 +283,7 @@
 		{/if}
 		{#if clip}
 			<div class="loaded">
-				<div class="player">
+				<div class="player" in:fly={enter}>
 					{#key clip.url}
 						<Player
 							onready={(audio: HTMLAudioElement) => {
@@ -294,52 +309,75 @@
 						{/if}
 					</div>
 				{/if}
-				{#if progress}
-					<div class="processing">
-						<ConversionProgress
-							label={progress.label}
-							percent={progress.percent}
-							oncomplete={finishConversion}
-						/>
-						<p>Gardez cet onglet ouvert pendant la conversion.</p>
-						{#if progress.percent === 100}
-							<button class="secondary" onclick={finishConversion}>Afficher le résultat</button>
-						{:else}
-							<button
-								class="secondary"
-								onclick={() => {
-									cancel?.();
-									cancel = undefined;
-									progress = undefined;
-								}}
-							>
-								Annuler
+				<div class="phases">
+					{#if progress}
+						{#key progress.phase}
+							<div class="processing" in:fly|global={enter} out:fly|global={leave}>
+								{#if progress.phase === 'loading'}
+									<h2 role="status">
+										{progress.label}
+										{#if progress.percent !== undefined}<span class="percentage">
+												{progress.percent} %
+											</span>{/if}
+									</h2>
+									{#if progress.percent === undefined}
+										<progress aria-label={progress.label}></progress>
+									{:else}
+										<progress max="100" value={progress.percent} aria-label="Chargement du modèle"
+										></progress>
+									{/if}
+								{:else}
+									<ConversionProgress
+										label={progress.label}
+										percent={progress.percent ?? 0}
+										oncomplete={finishConversion}
+									/>
+								{/if}
+								<p>Gardez cet onglet ouvert pendant la conversion.</p>
+								{#if progress.phase === 'analysis' && progress.percent === 100}
+									<button class="secondary" onclick={finishConversion}>Afficher le résultat</button>
+								{:else}
+									<button
+										class="secondary"
+										onclick={() => {
+											cancel?.();
+											cancel = undefined;
+											progress = undefined;
+										}}
+									>
+										Annuler
+									</button>
+								{/if}
+							</div>
+						{/key}
+					{:else if result}
+						<div class="phase" in:fly={enter} out:fly={leave}>
+							<h2 role="status"><Check size={22} />Conversion terminée</h2>
+							<p>
+								{noteCount} note{noteCount > 1 ? 's' : ''} · {pedalCount} action{pedalCount === 1
+									? ''
+									: 's'} de pédale
+							</p>
+							<div class="actions">
+								<a class="primary" href={resolve('/player')}>
+									<Piano size={18} />Ouvrir dans le lecteur
+								</a>
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- local Blob URL -->
+								<a class="secondary" href={midiUrl} download={midiName}>
+									<Download size={18} />Télécharger le MIDI
+								</a>
+							</div>
+						</div>
+					{:else}
+						<div class="phase" in:fly|global={enter} out:fly={leave}>
+							<h2>Prêt à convertir</h2>
+							<p>La première conversion charge le modèle sur votre appareil.</p>
+							<button class="primary" onclick={convert}>
+								<AudioLines size={19} />Convertir en MIDI
 							</button>
-						{/if}
-					</div>
-				{:else if result}
-					<h2 role="status"><Check size={22} />Conversion terminée</h2>
-					<p>
-						{noteCount} note{noteCount > 1 ? 's' : ''} · {pedalCount} action{pedalCount === 1
-							? ''
-							: 's'} de pédale
-					</p>
-					<div class="actions">
-						<a class="primary" href={resolve('/player')}>
-							<Piano size={18} />Ouvrir dans le lecteur
-						</a>
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- local Blob URL -->
-						<a class="secondary" href={midiUrl} download={midiName}>
-							<Download size={18} />Télécharger le MIDI
-						</a>
-					</div>
-				{:else}
-					<h2>Prêt à convertir</h2>
-					<p>La première conversion charge le modèle sur votre appareil.</p>
-					<button class="primary" onclick={convert}>
-						<AudioLines size={19} />Convertir en MIDI
-					</button>
-				{/if}
+						</div>
+					{/if}
+				</div>
 			</div>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}

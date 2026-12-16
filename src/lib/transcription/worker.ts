@@ -1,13 +1,21 @@
+import { modelFiles } from './assets';
 import cpuWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import gpuWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { makeExtractor, hop, rate } from './features';
 import { type PerformanceEvent, decode, endpointFeatures, performanceBuilder } from './decode';
 import { encodeMidi } from './midi';
+declare const __TRANSKUN_BYTES__: { cpu: number; gpu: number };
 
 export type Engine = 'gpu' | 'cpu' | 'cpu-fallback';
 
 export type Update =
-	| { state: 'progress'; label: string; percent: number; engine?: Engine }
+	| {
+			state: 'progress';
+			label: string;
+			phase: 'loading' | 'analysis';
+			percent: number | undefined;
+			engine?: Engine;
+	  }
 	| { state: 'error'; retryCPU?: boolean; message: string }
 	| { state: 'done'; midi: Uint8Array<ArrayBuffer>; events: PerformanceEvent[]; engine: Engine };
 
@@ -15,30 +23,55 @@ function report(update: Update) {
 	self.postMessage(update);
 }
 
-async function load(file: string) {
-	const res = await fetch('/transkun/' + file);
-	if (!res.ok) throw new Error('Modèle indisponible : ' + file);
-	return new Uint8Array(await res.arrayBuffer());
+async function load(url: string, received: (bytes: number) => void) {
+	const response = await fetch(url);
+	if (!response.ok || !response.body) throw new Error('Modèle indisponible : ' + url);
+	const stream = response.body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				received(chunk.byteLength);
+				controller.enqueue(chunk);
+			}
+		})
+	);
+	return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 async function convert(audio: Float32Array, engine: Engine) {
 	const gpu = engine === 'gpu';
-	report({
-		state: 'progress',
-		label: 'Chargement de Transkun V2',
-		percent: 5,
-		engine: gpu ? undefined : engine
-	});
+	function loading(label: string, percent?: number) {
+		report({
+			state: 'progress',
+			phase: 'loading',
+			label,
+			percent,
+			engine: gpu ? undefined : engine
+		});
+	}
+	loading('Chargement de Transkun V2');
+	const totalBytes = __TRANSKUN_BYTES__[gpu ? 'gpu' : 'cpu'];
+	let bytes = 0;
+	let previous = -1;
+	function received(size: number) {
+		bytes += size;
+		const percent = Math.min(100, Math.floor((100 * bytes) / totalBytes));
+		if (percent === previous) return;
+		previous = percent;
+		loading('Chargement de Transkun V2', percent);
+	}
 	const { env, InferenceSession, Tensor } = gpu
 		? await import('onnxruntime-web/webgpu')
 		: await import('onnxruntime-web/wasm');
-	env.wasm.wasmPaths = { wasm: new URL(gpu ? gpuWasm : cpuWasm, self.location.href).href };
+
 	env.wasm.numThreads = self.crossOriginIsolated
 		? Math.min(navigator.hardwareConcurrency || 1, 4)
 		: 1;
-	const [model, heads, windows, filters] = await Promise.all(
-		['transkun.onnx', 'transkun-heads.onnx', 'windows.f32', 'freq2mels.f32'].map(load)
-	);
+	const [runtime, model, heads, windows, filters] = await Promise.all([
+		load(new URL(gpu ? gpuWasm : cpuWasm, self.location.href).href, received),
+		...modelFiles.map((file) => load('/transkun/' + file, received))
+	]);
+	loading('Initialisation de Transkun V2');
+	env.wasm.wasmBinary = runtime;
 	const extract = makeExtractor(new Float32Array(windows.buffer), new Float32Array(filters.buffer));
 	const session = await InferenceSession.create(model, {
 		// If WebGPU initialization fails, let the client explicitly restart on CPU.
@@ -68,8 +101,9 @@ async function convert(audio: Float32Array, engine: Engine) {
 		function analysis(fraction: number) {
 			report({
 				state: 'progress',
+				phase: 'analysis',
 				label: 'Analyse du piano',
-				percent: 15 + Math.floor((80 * (index + fraction)) / total),
+				percent: Math.floor((95 * (index + fraction)) / total),
 				engine
 			});
 		}

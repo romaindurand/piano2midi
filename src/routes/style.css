@@ -626,3 +626,22 @@ dialog p {
 		padding-inline: 10px;
 	}
 }
+.phases {
+	display: grid;
+	width: 100%;
+	align-items: center;
+}
+.phases > div {
+	grid-area: 1/1;
+	min-width: 0;
+}
+.phase {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+.percentage {
+	color: var(--lime);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}

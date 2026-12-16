@@ -1,3 +1,5 @@
+import { statSync } from 'node:fs';
+import { modelFiles } from './src/lib/transcription/assets.ts';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-static';
@@ -11,7 +13,23 @@ const isolation: Connect.NextHandleFunction = (_req, response, next) => {
 	next();
 };
 
+// Fetch streams contain decoded bytes even when the server compresses the response.
+const modelSize = modelFiles.reduce(
+	(sum, file) => sum + (statSync('static/transkun/' + file, { throwIfNoEntry: false })?.size ?? 0),
+	0
+);
+const runtimeSize = (suffix: string) =>
+	statSync(
+		new URL(import.meta.resolve('onnxruntime-web/ort-wasm-simd-threaded' + suffix + '.wasm'))
+	).size;
+
 export default defineConfig({
+	define: {
+		__TRANSKUN_BYTES__: JSON.stringify({
+			cpu: modelSize + runtimeSize(''),
+			gpu: modelSize + runtimeSize('.asyncify')
+		})
+	},
 	worker: { format: 'es' },
 	optimizeDeps: {
 		include: ['fft.js', 'midi-file', 'onnxruntime-web/wasm', 'onnxruntime-web/webgpu']
