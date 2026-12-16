@@ -1098,6 +1098,7 @@
 		height: 18px;
 		background-size: 100% 6px;
 		position: relative;
+		z-index: 1;
 		margin: 0 0 -6px;
 		outline-offset: -2px;
 	}
