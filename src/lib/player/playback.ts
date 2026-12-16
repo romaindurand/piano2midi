@@ -139,7 +139,9 @@ export class Playback {
 		const { notes } = this.score;
 		let next = 0;
 		const schedule = () => {
-			const horizon = this.position + 1.5 * rate;
+			// While the old tempo is still audible, schedule from the upcoming
+			// switch point even when the new rate is much slower.
+			const horizon = Math.max(offset, this.position) + 1.5 * rate;
 			while (next < notes.length && notes[next].start < horizon) {
 				const note = notes[next++];
 				if (note.release + 1 <= offset) continue;

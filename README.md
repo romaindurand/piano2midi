@@ -10,13 +10,17 @@ Après une conversion, choisissez **Ouvrir dans le lecteur**. Survolez **Mix** o
 
 Le bouton **Pédale** fait défiler trois modes d’affichage des appuis de sustain du MIDI (CC64). L’affichage est désactivé par défaut. Un premier clic active le mode **Discret**, avec une colonne ambre à droite du clavier. Un deuxième clic active le mode **Étendu**, avec une bande translucide sous les notes pendant chaque appui. Un troisième clic masque la pédale. Ces réglages ne changent ni le son ni le fichier exporté. L’exemple « Éclats d’aube » comporte des appuis de pédale.
 
-Dans les commandes au-dessus des notes, **−** et **+** ajustent la vitesse de 25 à 100 % par pas de 5 points. Cliquez sur le pourcentage pour revenir à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
+Les contrôles **Vitesse** (métronome) et **Zoom** (loupe) vont de 5 à 300 % par pas de 5 points. Gardez **−** ou **+** enfoncé pour répéter les pas après un délai de 550 ms. Cliquez sur un pourcentage pour rétablir ce réglage à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
 
 Appuyez sur une note pour l’entendre avec sa durée et sa vélocité MIDI, même si vous relâchez immédiatement. Cela fonctionne aussi sur ses extrémités en mode édition. Sur le clavier, la durée de l’appui détermine celle du son. Maintenez le bouton de la souris ou le doigt appuyé et glissez sur les touches pour faire un glissando. Le volume général contrôle ces sons, indépendamment du réglage **Mix**.
 
 Sur les notes, tournez la molette vers le haut ou tirez les notes vers le bas pour avancer. Inversez le geste pour revenir en arrière. Un glissement rapide se prolonge brièvement. Immobilisez le pointeur avant de le relâcher pour vous arrêter précisément. Si la lecture était en cours, elle reprend à la nouvelle position.
 
-La vitesse de défilement à l’écran reste constante. À 50 %, chaque note et l’espace entre deux repères de seconde occupent deux fois plus de hauteur. Le ralentissement synchronise les notes, le clavier et l’audio. Le piano conserve l’accordage de ses échantillons. Pour l’enregistrement, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/main/web) fonctionne localement en WebAssembly dans un AudioWorklet (HTTPS ou localhost). À 100 %, le lecteur joue directement l’original.
+La **vitesse** règle ensemble la lecture du MIDI et de l’enregistrement. À 50 %, les notes durent deux fois plus longtemps et les repères de seconde sont deux fois plus espacés. Le défilement garde la même vitesse à l’écran.
+
+Le **zoom** modifie uniquement l’échelle verticale de la partition. À 200 %, les notes occupent deux fois plus de hauteur et défilent deux fois plus vite. Leur durée reste identique. Les repères, la pédale et le spectrogramme suivent le zoom.
+
+Le piano conserve l’accordage de ses échantillons. Pour l’enregistrement, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/main/web) fonctionne localement en WebAssembly dans un AudioWorklet (HTTPS ou localhost). À 100 %, le lecteur joue directement l’original.
 
 ### Édition du MIDI
 

@@ -87,6 +87,9 @@ try {
 		assert.notEqual(await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), before);
 		const timeline = page.getByRole('slider', { name: 'Position de lecture' });
 		const slow = page.getByRole('button', { name: 'Ralentir' });
+		const fast = page.getByRole('button', { name: 'Accélérer' });
+		const zoomIn = page.getByRole('button', { name: 'Zoomer', exact: true });
+		const zoomOut = page.getByRole('button', { name: 'Dézoomer', exact: true });
 		for (let i = 0; i < 10; i++) await slow.click();
 		await page.getByRole('button', { name: 'Vitesse 50 %, revenir à 100 %' }).waitFor();
 		await page.getByRole('button', { name: 'Plein écran', exact: true }).click();
@@ -97,13 +100,22 @@ try {
 		const bar = await timeline.boundingBox();
 		const roll = await canvas.boundingBox();
 		assert(top && bar && roll && top.y + top.height <= bar.y && bar.y < roll.y);
-		const ratio = await timeline.evaluate(async (input: HTMLInputElement) => {
-			const start = performance.now();
-			const position = input.valueAsNumber;
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-			return ((input.valueAsNumber - position) * 1000) / (performance.now() - start);
-		});
+		const measureRate = () =>
+			timeline.evaluate(async (input: HTMLInputElement) => {
+				// Compare two rendered frames so a timer cannot sample a stale playhead.
+				const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
+				const start = await frame();
+				const position = input.valueAsNumber;
+				let now = start;
+				while (now - start < 1000) now = await frame();
+				return ((input.valueAsNumber - position) * 1000) / (now - start);
+			});
+		for (let i = 0; i < 20; i++) await zoomIn.click();
+		const zoomReset = page.getByRole('button', { name: 'Zoom 200 %, revenir à 100 %' });
+		assert(await zoomReset.isVisible());
+		const ratio = await measureRate();
 		assert(Math.abs(ratio - 0.5) < 0.1, 'Unexpected playback speed ' + ratio);
+		await zoomReset.click();
 		await page.getByRole('button', { name: 'Volume', exact: true }).hover();
 		const volume = page.getByRole('slider', { name: 'Volume', exact: true });
 		await volume.waitFor();
@@ -162,7 +174,31 @@ try {
 		await page.mouse.up();
 		assert((await seconds()) < 0.02);
 		assert(await page.getByRole('button', { name: 'Lecture', exact: true }).isVisible());
-		assert(await page.getByRole('button', { name: 'Accélérer' }).isDisabled());
+		// A slow single click steps once. A hold repeats up to the limit.
+		await fast.click({ delay: 350 });
+		assert(await page.getByRole('button', { name: 'Vitesse 105 %, revenir à 100 %' }).isVisible());
+		for (const [button, label, rate] of [
+			[fast, 'Vitesse 300', 3],
+			[slow, 'Vitesse 5', 0.05],
+			[zoomOut, 'Zoom 5', 1]
+		] as const) {
+			const reset = page.getByRole('button', { name: label + ' %, revenir à 100 %' });
+			await button.hover();
+			await page.mouse.down();
+			await reset.waitFor({ timeout: 6500 });
+			await page.mouse.up();
+			assert(await button.isDisabled());
+			await timeline.press('Home');
+			await page.getByRole('button', { name: 'Lecture', exact: true }).click();
+			await page.waitForTimeout(300);
+			const actual = await measureRate();
+			assert(
+				Math.abs(actual - rate) < Math.max(0.025, rate * 0.1),
+				`Unexpected playback speed during ${label}%: ${actual}`
+			);
+			await pause.click();
+			await reset.click();
+		}
 
 		const spectrum = page.getByRole('button', { name: 'Spectrogramme' });
 		const pedal = page.getByRole('button', { name: 'Affichage de la pédale' });

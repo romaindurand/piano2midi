@@ -89,6 +89,7 @@ export function createRoll(
 	let pedalFrame = 0;
 	let current = 0;
 	let rate = 1;
+	let zoom = 1;
 	let pixelsPerSecond = 0;
 	let cursor = 0;
 	let editing = false;
@@ -288,16 +289,17 @@ export function createRoll(
 		}
 	}
 
-	function draw(position: number, speed = rate) {
+	function draw(position: number, speed = rate, magnification = zoom) {
 		if (position < current) cursor = 0;
 		current = position;
 		rate = speed;
+		zoom = magnification;
 		if (!width || !height) return;
 		while (cursor < notes.length && notes[cursor].end < position) cursor++;
 		const { keys, first, whiteWidth, pianoWidth } = layout;
-		// Five seconds of real time always occupy the entire roll. Notes and
-		// grid lines use score time, which advances more slowly at reduced speed.
-		const ahead = visibleSeconds * rate;
+		// Speed changes the score time in view. Zoom alone changes the distance
+		// travelled on screen during one second of playback.
+		const ahead = (visibleSeconds * rate) / zoom;
 		const scale = line / ahead;
 		pixelsPerSecond = scale;
 		ctx.clearRect(0, 0, width, height);
@@ -340,7 +342,13 @@ export function createRoll(
 			}
 			ctx.font = '11px monospace';
 			ctx.textAlign = 'left';
-			for (let second = Math.floor(position) + 1; second <= position + ahead; second++) {
+			// Keep the labels legible even when several minutes fit on screen.
+			const step = Math.max(1, Math.ceil(20 / scale));
+			for (
+				let second = (Math.floor(position / step) + 1) * step;
+				second <= position + ahead;
+				second += step
+			) {
 				const y = Math.round(line - (second - position) * scale);
 				ctx.fillStyle = '#ffffff10';
 				ctx.fillRect(0, y, pianoWidth, 1);

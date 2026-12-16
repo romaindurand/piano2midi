@@ -17,10 +17,10 @@ it('stretches notes and second markers together while keeping the same pixel spe
 		const ctx = canvas.getContext('2d')!;
 		const boxes = vi.spyOn(ctx, 'roundRect');
 		const lines = vi.spyOn(ctx, 'fillRect');
-		function measure(position: number, rate: number) {
+		function measure(position: number, rate: number, zoom = 1) {
 			boxes.mockClear();
 			lines.mockClear();
-			roll.draw(position, rate);
+			roll.draw(position, rate, zoom);
 			const [, top, , height] = boxes.mock.calls[0];
 			const grid = lines.mock.calls.filter(([, , width, h]) => width === 1040 && h === 1);
 			return { top, height, grid, scale: roll.pixelsPerSecond };
@@ -35,6 +35,19 @@ it('stretches notes and second markers together while keeping the same pixel spe
 			expect(slow.grid[0][1]).toBeCloseTo(normal.grid[0][1] + normal.scale - slow.scale);
 			expect(measure(0.5 * rate, rate).top - slow.top).toBeCloseTo(distance);
 		}
+		const enlarged = measure(0, 1, 2);
+		expect(enlarged.height + 2).toBeCloseTo(2 * (normal.height + 2));
+		expect(enlarged.grid[0][1]).toBeCloseTo(normal.grid[0][1] - normal.scale);
+		expect(measure(0.5, 1, 2).top - enlarged.top).toBeCloseTo(2 * distance);
+		// Zoom and speed cancel out geometrically, while the clock keeps its rate.
+		expect(measure(0, 3, 3).height).toBeCloseTo(normal.height);
+		expect(measure(0, 0.05, 0.05).scale).toBeCloseTo(normal.scale);
+		roll.draw(0, 0.05, 3);
+		expect(roll.pixelsPerSecond).toBeCloseTo(normal.scale * 60);
+		roll.edit(true);
+		expect(roll.insertion(470, 160)?.start).toBeCloseTo(0.05);
+		roll.draw(0, 3, 0.05);
+		expect(roll.insertion(470, 160)?.start).toBeCloseTo(180);
 	} finally {
 		roll.destroy();
 		canvas.remove();

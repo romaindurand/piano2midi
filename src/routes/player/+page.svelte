@@ -15,8 +15,6 @@
 		LoaderCircle,
 		Maximize,
 		Minimize,
-		Minus,
-		Plus,
 		Pause,
 		Piano,
 		Play,
@@ -29,6 +27,7 @@
 	import { getSession, type Recording } from '#lib/player/session.js';
 	import { createSpectrogram, type Spectrogram } from '#lib/player/spectrogram.js';
 	import Mixer from '#lib/player/Mixer.svelte';
+	import PercentControl from '#lib/player/PercentControl.svelte';
 	import { MidiEditor } from '#lib/player/editor.js';
 	import { attachDividerGestures } from '#lib/player/divider-gestures.js';
 	import { attachNoteGestures, type Selection } from '#lib/player/note-gestures.js';
@@ -60,6 +59,7 @@
 
 	let mix = $state(50);
 	let speed = $state(100);
+	let zoom = $state(100);
 	const pedalDisplay = {
 		off: { label: 'Désactivé', next: 'discreet' },
 		discreet: { label: 'Discret', next: 'extended' },
@@ -118,6 +118,10 @@
 		speed = percent;
 		updateTempo();
 	}
+	function setZoom(percent: number) {
+		zoom = percent;
+		roll?.draw(position, undefined, zoom / 100);
+	}
 	function cyclePedalMode() {
 		pedalMode = pedal.next;
 		roll?.setPedalMode(pedalMode);
@@ -135,7 +139,7 @@
 		const mode = editing && !splitting;
 		untrack(() => {
 			view.edit(mode);
-			view.draw(position, rate);
+			view.draw(position, rate, zoom / 100);
 		});
 		function begin() {
 			closeSelection();
@@ -529,7 +533,8 @@
 	>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if !canStretch}<p class="error" role="status">
-				Ralenti indisponible pour cet enregistrement. Le navigateur doit autoriser AudioWorklet.
+				Changement de vitesse indisponible pour cet enregistrement. Le navigateur doit autoriser
+				AudioWorklet.
 			</p>{/if}
 		<div class="controls">
 			<button
@@ -561,31 +566,9 @@
 				<Repeat size={19} />
 			</button>
 			<div class="clock">{time(position)} <span>/</span> {time(status.duration)}</div>
-			<div class="speed">
-				<button
-					aria-label="Ralentir"
-					title="Ralentir"
-					disabled={!canStretch || speed <= 25}
-					onclick={() => setSpeed(Math.max(25, speed - 5))}
-				>
-					<Minus size={17} />
-				</button>
-				<button
-					class="percent"
-					title="Revenir à 100 %"
-					aria-label={`Vitesse ${speed} %, revenir à 100 %`}
-					onclick={() => setSpeed(100)}
-				>
-					{speed} %
-				</button>
-				<button
-					aria-label="Accélérer"
-					title="Accélérer"
-					disabled={speed >= 100}
-					onclick={() => setSpeed(Math.min(100, speed + 5))}
-				>
-					<Plus size={17} />
-				</button>
+			<div class="adjustments">
+				<PercentControl label="Vitesse" value={speed} disabled={!canStretch} onchange={setSpeed} />
+				<PercentControl label="Zoom" value={zoom} onchange={setZoom} />
 			</div>
 
 			<div class="tools">
@@ -792,7 +775,7 @@
 	.song,
 	.file-actions,
 	.controls,
-	.speed,
+	.adjustments,
 	.tools,
 	.history,
 	.details,
@@ -915,8 +898,8 @@
 		background: linear-gradient(180deg, #121418, #1c2026 98%);
 	}
 	.controls {
-		gap: clamp(10px, 1.5vw, 20px);
-		padding: 14px 21px 10px;
+		gap: clamp(8px, 1vw, 12px);
+		padding: 14px 16px 10px;
 		color: #dcdee2;
 	}
 	.controls button {
@@ -938,11 +921,8 @@
 	.loop[aria-pressed='true'] {
 		color: var(--lime);
 	}
-	.clock,
-	.speed {
-		font-variant-numeric: tabular-nums;
-	}
 	.clock {
+		font-variant-numeric: tabular-nums;
 		font-size: 13px;
 		font-weight: 650;
 		white-space: nowrap;
@@ -952,21 +932,11 @@
 		margin: 0 3px;
 		color: #787d85;
 	}
-	.speed {
-		background: #121417;
-		border-radius: 10px;
-		border: 1px solid #33363c;
-		padding: 0 4px;
-	}
-	.speed button:disabled {
-		color: #686b71;
-	}
-	.speed .percent {
-		width: 60px;
-		font-size: 14px;
+	.adjustments {
+		gap: 8px;
 	}
 	.tools {
-		gap: 14px;
+		gap: 9px;
 		margin-left: auto;
 	}
 	.controls .pedal {
@@ -1198,16 +1168,14 @@
 			transform: rotate(360deg);
 		}
 	}
-	@media (max-width: 1060px) {
+	@media (max-width: 1150px) {
 		.controls {
-			gap: 10px;
-			padding: 12px 15px 8px;
+			gap: 8px;
+			padding: 12px 12px 8px;
 		}
 		.tools {
-			gap: 9px;
+			gap: 7px;
 		}
-	}
-	@media (max-width: 1000px) {
 		.controls .edit {
 			padding: 0;
 			width: 36px;
@@ -1219,7 +1187,7 @@
 			width: calc(100% - 36px);
 		}
 	}
-	@media (max-width: 870px) {
+	@media (max-width: 980px) {
 		.controls {
 			display: grid;
 			grid-template-columns: auto auto auto 1fr auto;
@@ -1230,13 +1198,8 @@
 			width: 38px;
 			height: 38px;
 		}
-		.speed {
-			margin: auto;
-			padding: 0;
-		}
-		.speed .percent {
-			width: 49px;
-			font-size: 12px;
+		.adjustments {
+			margin-inline: auto;
 		}
 		.clock {
 			grid-column: 1/4;
@@ -1300,7 +1263,7 @@
 			justify-content: space-between;
 		}
 	}
-	@media (min-width: 871px) and (max-width: 1000px), (max-width: 449px) {
+	@media (min-width: 981px) and (max-width: 1150px), (max-width: 449px) {
 		.pedal span {
 			display: none;
 		}
@@ -1310,12 +1273,24 @@
 			display: none;
 		}
 	}
-	@media (max-width: 410px) {
-		.controls:has(.spectrum):has(.save) .clock {
-			display: none;
+	@media (max-width: 510px) {
+		.controls .clock {
+			grid-column: 4;
+			grid-row: 1;
+			margin-inline: auto;
 		}
-		.tools:has(.spectrum):has(.save) {
+		.controls:has(.history) .clock {
+			display: block;
+		}
+		.adjustments {
 			grid-column: 1/-1;
+			grid-row: 2;
+			width: 100%;
+			justify-content: space-evenly;
+		}
+		.tools {
+			grid-column: 1/-1;
+			grid-row: 3;
 			width: 100%;
 			justify-content: space-between;
 		}

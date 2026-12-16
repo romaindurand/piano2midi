@@ -119,3 +119,27 @@ it('waits for the visible audio, revealing peaks first and hiding them last', as
 		spectrum.destroy();
 	}
 });
+
+it('reveals more than eight visible tiles when zoomed out', async () => {
+	const canvas = document.createElement('canvas');
+	canvas.width = 1040;
+	canvas.height = 400;
+	const ctx = canvas.getContext('2d')!;
+	const draw = vi.spyOn(ctx, 'drawImage');
+	const failed = vi.fn();
+	const layout = { origin: 460, whiteWidth: 20, pianoWidth: 1040 };
+	// Nine four-second tiles fit in the viewport at 10% zoom.
+	const spectrum = createSpectrogram(new Float32Array(36 * sampleRate), refresh, failed, vi.fn());
+	function refresh() {
+		draw.mockClear();
+		spectrum.draw(ctx, 0, 8, 400, layout);
+	}
+	try {
+		refresh();
+		await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(9), { timeout: 5000 });
+		expect(failed).not.toHaveBeenCalled();
+	} finally {
+		spectrum.destroy();
+		draw.mockRestore();
+	}
+});

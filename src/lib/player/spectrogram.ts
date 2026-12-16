@@ -61,7 +61,6 @@ export function createSpectrogram(
 		if (pending === undefined) return;
 		tiles.set(pending, createTile(data));
 		pending = undefined;
-		if (tiles.size > 8) tiles.delete(tiles.keys().next().value!);
 		refresh();
 	};
 	worker.onerror = fail;
@@ -100,6 +99,12 @@ export function createSpectrogram(
 		) {
 			const first = Math.floor(position / tileSeconds);
 			const last = Math.ceil(Math.min(duration, position + line / scale) / tileSeconds) - 1;
+			// Zooming out can expose more than eight tiles. Never evict a visible
+			// one while waiting for the rest, or the reveal could never start.
+			for (const index of tiles.keys()) {
+				if (tiles.size <= 8) break;
+				if (index < first || index > last + 1) tiles.delete(index);
+			}
 			let ready = true;
 			for (let index = first; index <= last; index++) {
 				if (tiles.has(index)) continue;
