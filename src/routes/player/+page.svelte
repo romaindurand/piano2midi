@@ -88,7 +88,10 @@
 	let dropping = $state(false);
 	let input: HTMLInputElement;
 	let playback: Playback | undefined;
-	let bank: Promise<PianoBank> | undefined;
+	let bank = $state.raw<PianoBank>();
+	let bankProgress = $state<number>();
+	let bankFailed = $state(false);
+	const downloadController = new AbortController();
 	let frame = 0;
 	let loadId = 0;
 	let scrubbing = false;
@@ -215,22 +218,29 @@
 		playback?.setMix(song.original ? mix / 100 : 1, volume / 100);
 	}
 
-	// Decode the samples ahead of the first press. Create the audio context
-	// only on a user gesture and keep the bank when switching MIDI files.
+	// Keep the decoded samples when switching MIDI files. Only a user
+	// gesture should create an AudioContext.
+	async function preparePiano() {
+		bankFailed = false;
+		bankProgress = undefined;
+		try {
+			bank = await loadPiano(downloadController.signal, (percent) => (bankProgress = percent));
+		} catch {
+			if (!downloadController.signal.aborted) bankFailed = true;
+		}
+	}
+
 	onMount(() => {
-		bank = loadPiano();
-		void bank.catch(() => (bank = undefined));
+		void preparePiano();
+		return () => downloadController.abort();
 	});
 
-	function player() {
-		if (!playback) {
-			bank ??= loadPiano();
-			playback = new Playback(song.score, bank, volume / 100);
-		}
-		return playback;
+	function player(samples: PianoBank) {
+		return (playback ??= new Playback(song.score, samples, volume / 100));
 	}
 
 	async function audition(target?: number | Note) {
+		if (!bank) return;
 		if (target === undefined) {
 			playback?.releaseKey();
 			return;
@@ -238,17 +248,16 @@
 		if (scrubbing) seek(position);
 		const id = loadId;
 		try {
-			await player().audition(target);
+			await player(bank).audition(target);
 		} catch {
 			if (id !== loadId) return;
-			bank = undefined;
 			dispose();
-			error = 'Impossible de jouer la note. Vérifiez le chargement du piano Roland et réessayez.';
+			error = 'Impossible de jouer la note. Vérifiez la sortie audio et réessayez.';
 		}
 	}
 
 	async function toggle() {
-		if (loading) return;
+		if (!bank || loading) return;
 		closeSelection();
 		cancelScrub();
 		if (playing) {
@@ -260,7 +269,7 @@
 		error = '';
 		const id = loadId;
 		try {
-			const audio = player();
+			const audio = player(bank);
 			if (!audio.prepared) {
 				loading = true;
 				try {
@@ -279,9 +288,8 @@
 			seek(position >= song.score.duration ? 0 : position);
 		} catch {
 			if (id !== loadId) return;
-			bank = undefined;
 			dispose();
-			error = 'Lecture impossible. Vérifiez le chargement du piano Roland et réessayez.';
+			error = 'Lecture impossible. Vérifiez la sortie audio et réessayez.';
 		}
 	}
 
@@ -388,6 +396,7 @@
 		refresh();
 	}
 	function keydown(event: KeyboardEvent) {
+		if (!bank) return;
 		if (event.key === 'Escape') {
 			if (selection) closeSelection();
 			else expanded = false;
@@ -536,7 +545,7 @@
 				Changement de vitesse indisponible pour cet enregistrement. Le navigateur doit autoriser
 				AudioWorklet.
 			</p>{/if}
-		<div class="controls">
+		<div class="controls" inert={!bank}>
 			<button
 				class="start"
 				onclick={() => seek(0)}
@@ -665,6 +674,7 @@
 		</div>
 		<input
 			class="timeline"
+			inert={!bank}
 			type="range"
 			min="0"
 			max={status.duration}
@@ -675,7 +685,7 @@
 			aria-valuetext={time(position)}
 			oninput={(event) => seek(event.currentTarget.valueAsNumber)}
 		/>
-		<div class="stage">
+		<div class="stage" inert={!bank}>
 			<canvas
 				{@attach draw}
 				class={{ splitting }}
@@ -728,12 +738,30 @@
 				</div>
 			{/if}
 		</div>
+		{#if !bank}
+			<div class="bank-backdrop">
+				{#if bankFailed}
+					<p role="alert">Impossible de charger Salamander Grand Piano.</p>
+					<button class="secondary" onclick={preparePiano}>Réessayer</button>
+				{:else}
+					<span class="spinner" aria-hidden="true"><LoaderCircle size={32} /></span>
+					<strong role="status">Chargement du piano</strong>
+					<span class="bank-name">
+						Salamander Grand Piano{bankProgress === undefined ? '' : ` · ${bankProgress} %`}
+					</span>
+					{#if bankProgress !== undefined}
+						<progress aria-label="Téléchargement du piano" max="100" value={bankProgress}
+						></progress>
+					{/if}
+				{/if}
+			</div>
+		{/if}
 	</section>
 	<div class="details">
 		{#if showingSpectrum}
 			<span class="instrument-name">Faible <i class="intensity"></i> Fort</span>
 		{:else}
-			<span class="instrument-name"><Piano size={16} />Roland Nice Piano</span>
+			<span class="instrument-name"><Piano size={16} />Salamander Grand Piano</span>
 		{/if}
 		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
 		{#if pedalMode !== 'off' && !status.hasPedals}
@@ -816,7 +844,7 @@
 		margin-top: 5px;
 		gap: 14px;
 	}
-	strong {
+	.song strong {
 		font-size: clamp(25px, 3vw, 34px);
 		line-height: 1.35;
 		letter-spacing: -0.04em;
@@ -871,7 +899,47 @@
 		flex: 1;
 		min-height: 0;
 	}
+	.bank-backdrop {
+		position: absolute;
+		inset: 0;
+		z-index: 3;
+		display: grid;
+		place-content: center;
+		justify-items: center;
+		gap: 8px;
+		padding: 16px;
+		text-align: center;
+		background: #101113b8;
+		backdrop-filter: blur(5px);
+	}
+	.bank-backdrop .spinner {
+		color: var(--lime);
+		margin-bottom: 6px;
+	}
+	.bank-backdrop strong {
+		font-size: 20px;
+		letter-spacing: -0.02em;
+	}
+	.bank-name {
+		color: #c3c6cb;
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+	.bank-backdrop progress {
+		width: 200px;
+		margin: 6px 0 0;
+	}
+	.bank-backdrop button {
+		padding: 0 18px;
+		margin-top: 8px;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.bank-backdrop .spinner {
+			animation: none;
+		}
+	}
 	.instrument {
+		position: relative;
 		background: #1b1d21;
 		overflow: hidden;
 		border: 1px solid #35383d;
@@ -1242,7 +1310,7 @@
 		.song span {
 			display: none;
 		}
-		strong {
+		.song strong {
 			font-size: 21px;
 		}
 		h1 {

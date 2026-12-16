@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { parseMidi } from 'midi-file';
 import { preview } from 'vite';
@@ -54,16 +54,37 @@ try {
 			[48, 64, 67, 72, 76]
 		);
 
-		const soundfont = page.waitForResponse((response) =>
-			response.url().endsWith('/RolandNicePiano.sf2')
+		// Hold the initial request open, fail it, and retry against the real build.
+		const soundfont = '**/piano/SalamanderGrandPiano.sf2';
+		const failure = Promise.withResolvers<void>();
+		await page.route(
+			soundfont,
+			async (route) => {
+				await failure.promise;
+				await route.fulfill({ status: 503 });
+			},
+			{ times: 1 }
 		);
 		await page.getByRole('link', { name: 'Ouvrir dans le lecteur' }).click();
+		const loader = page.getByText('Chargement du piano', { exact: true });
+		await loader.waitFor();
+		await page.keyboard.press('Space');
+		assert(await page.locator('canvas').evaluate((el) => !!el.closest('[inert]')));
+		failure.resolve();
+		const retry = page.getByRole('button', { name: 'Réessayer' });
+		await retry.waitFor();
+		const loaded = page.waitForResponse(soundfont);
+		await retry.click();
+		const response = await loaded;
+		assert(response.ok());
+		const { size: bytes } = await stat('build/piano/SalamanderGrandPiano.sf2');
+		assert(bytes >= 10_000_000 && bytes <= 20_000_000);
+		await loader.waitFor({ state: 'hidden' });
 		const mixButton = page.getByRole('button', { name: 'Mix', exact: true });
 		const mix = page.getByRole('slider', { name: /Fondu/ });
 		await mixButton.hover();
 		await mix.waitFor();
 		assert.equal(await mix.inputValue(), '50');
-		assert((await soundfont).ok());
 		const canvas = page.locator('canvas');
 		const before = await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
 		const keyboard = await canvas.boundingBox();

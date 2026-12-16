@@ -8,7 +8,7 @@ it('releases a preview after the MIDI duration regardless of mouseup or sustain'
 	// Chromium requires a real user gesture before resuming the audio context.
 	const button = document.createElement('button');
 	document.body.append(button);
-	const player = new Playback(example(), loadPiano(), 1);
+	const player = new Playback(example(), await loadPiano(), 1);
 	const attacks = vi.spyOn(AudioBufferSourceNode.prototype, 'start');
 	const fades = vi.spyOn(AudioParam.prototype, 'setTargetAtTime');
 	try {
@@ -17,7 +17,7 @@ it('releases a preview after the MIDI duration regardless of mouseup or sustain'
 		const preview = player.audition(note);
 		player.releaseKey();
 		await preview;
-		expect(fades).toHaveBeenCalledOnce();
+		expect(fades).toHaveBeenCalledTimes(2);
 		expect(fades.mock.calls[0][1] - attacks.mock.calls[0][0]!).toBeCloseTo(0.75);
 	} finally {
 		button.remove();
@@ -36,13 +36,30 @@ it('lets a fast glissando key sound and then fade out after immediate release', 
 	expect(samples.slice(22050).every((v) => v === 0)).toBe(true);
 });
 
-it('renders stereo piano with the six velocity layers in the supplied Roland soundfont', async () => {
+it('covers the keyboard with four distinct stereo Salamander recordings per region', async () => {
 	const context = new OfflineAudioContext(2, 44100, 44100);
-	const piano = await loadPiano();
-	expect(piano.map((layer) => layer.high)).toEqual([50, 63, 77, 89, 99, 127]);
+	const progress: number[] = [];
+	const piano = await loadPiano(undefined, (percent) => progress.push(percent));
+	expect(progress.at(-1)).toBe(100);
+	expect(progress.every((value, i) => value >= (progress[i - 1] ?? 0))).toBe(true);
+	expect(piano.map(({ low, high }) => [low, high])).toEqual([
+		[1, 47],
+		[48, 72],
+		[73, 99],
+		[100, 127]
+	]);
 	for (const layer of piano) {
-		expect(layer.regions).toHaveLength(12);
+		expect(layer.regions).toHaveLength(16);
+		for (let pitch = 21; pitch <= 108; pitch++) {
+			expect(layer.regions.filter((r) => pitch >= r.low && pitch <= r.high)).toHaveLength(1);
+		}
 		expect(layer.regions.every((r) => r.buffer.numberOfChannels === 2)).toBe(true);
+	}
+	for (let i = 0; i < 16; i++) {
+		const attacks = piano.map((layer) =>
+			layer.regions[i].buffer.getChannelData(0).slice(0, 2048).join()
+		);
+		expect(new Set(attacks).size).toBe(4);
 	}
 	soundNote(context.destination, piano, { pitch: 60, velocity: 85, start: 0, end: 0.6 }, 0.6, 0);
 	const rendered = await context.startRendering();
@@ -51,6 +68,15 @@ it('renders stereo piano with the six velocity layers in the supplied Roland sou
 	expect(left.some((v) => Math.abs(v) > 0.02)).toBe(true);
 	expect(right.some((v) => Math.abs(v) > 0.02)).toBe(true);
 	expect(left.some((v, i) => Math.abs(v - right[i]) > 0.001)).toBe(true);
+});
+
+it('sustains a low note beyond its recorded tail and fades after release', async () => {
+	const context = new OfflineAudioContext(2, 7 * 22050, 22050);
+	const piano = await loadPiano();
+	soundNote(context.destination, piano, { pitch: 33, velocity: 100, start: 0, end: 5.5 }, 5.5, 0);
+	const samples = (await context.startRendering()).getChannelData(0);
+	expect(samples.slice(5 * 22050, 5.5 * 22050).some((v) => Math.abs(v) > 0.0001)).toBe(true);
+	expect(samples.slice(6.5 * 22050).every((v) => v === 0)).toBe(true);
 });
 
 it('delays the attack and pedal release at half speed without detuning the piano', async () => {

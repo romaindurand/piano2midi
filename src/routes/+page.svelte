@@ -375,9 +375,9 @@
 	<p class="credits">
 		Modèle <a href="https://github.com/Yujia-Yan/Transkun">Transkun</a> de Yujia Yan ·
 		<a href="https://huggingface.co/TuesdayCrowd/transkun-onnx">Export ONNX</a>
-		de Tuesday Crowd. Le lecteur MIDI utilise Roland Nice Piano. Exemple audio réalisé à partir du
+		de Tuesday Crowd. Le lecteur et l’exemple audio utilisent des extraits de
 		<a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a>
-		d’Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> (extraits réencodés,
-		transposés et mixés).
+		d’Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> (échantillons
+		raccourcis, réencodés et mis en boucle pour le lecteur, transposés et mixés pour l’exemple).
 	</p>
 </dialog>

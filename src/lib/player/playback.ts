@@ -12,11 +12,10 @@ export class Playback {
 	private readonly master = this.context.createGain();
 	private readonly sources = new Set<AudioBufferSourceNode>();
 	private readonly score: Score;
-	private readonly bank: Promise<Piano>;
+	private readonly bank: Piano;
 	private held?: { release?: () => void };
 	private nextAttack = 0;
 	prepared = false;
-	private samples: Piano = [];
 	private recording?: AudioBuffer;
 	private stretch?: Awaited<ReturnType<typeof createStretch>>;
 	private offset = 0;
@@ -25,7 +24,7 @@ export class Playback {
 	private previousSpeed = 0;
 	private timer?: ReturnType<typeof setInterval>;
 
-	constructor(score: Score, bank: Promise<Piano>, volume: number) {
+	constructor(score: Score, bank: Piano, volume: number) {
 		this.score = score;
 		this.bank = bank;
 		this.master.gain.value = volume;
@@ -35,12 +34,10 @@ export class Playback {
 	}
 
 	async prepare(file?: File) {
-		const [samples, audio] = await Promise.all([
-			this.bank,
+		const [audio] = await Promise.all([
 			file?.arrayBuffer().then((data) => this.context.decodeAudioData(data)),
 			this.context.resume()
 		]);
-		this.samples = samples;
 		this.recording = audio;
 		if (audio) {
 			// Native playback remains usable if the host disallows AudioWorklet.
@@ -56,24 +53,23 @@ export class Playback {
 	}
 
 	// Auditions share the master volume but remain independent of the song's
-	// transport and crossfade. A quick tap can end while the bank is loading.
+	// transport and crossfade. A tap can end before the audio context resumes.
 	async audition(target: number | Note) {
 		this.releaseKey();
 		const key = typeof target === 'number' ? {} : undefined;
 		this.held = key;
 		if (this.context.state === 'suspended') await this.context.resume();
-		const piano = await this.bank;
 		if (this.context.state === 'closed') return;
 		if (typeof target !== 'number') {
 			// Start at the attack and release at the drawn end, without the sustain pedal.
-			soundNote(this.master, piano, target, target.end);
+			soundNote(this.master, this.bank, target, target.end);
 			return;
 		}
 		const now = this.context.currentTime;
 		const when = Math.max(now, this.nextAttack);
 		// Separate attacks delivered by one pointer event, keeping latency bounded.
 		this.nextAttack = when + 0.006 / (1 + (when - now) * 100);
-		const release = pressKey(this.master, piano, target, 85, when);
+		const release = pressKey(this.master, this.bank, target, 85, when);
 		if (this.held && this.held === key) this.held.release = release;
 		else release?.();
 	}
@@ -145,7 +141,7 @@ export class Playback {
 			while (next < notes.length && notes[next].start < horizon) {
 				const note = notes[next++];
 				if (note.release + 1 <= offset) continue;
-				const voice = soundNote(this.piano, this.samples, note, note.release, zero, rate, when);
+				const voice = soundNote(this.piano, this.bank, note, note.release, zero, rate, when);
 				if (voice) this.track(voice.node);
 			}
 		};
