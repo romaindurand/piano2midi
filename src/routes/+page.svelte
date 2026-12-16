@@ -26,6 +26,7 @@
 	import demo from '#lib/demo.json';
 	import { decodeAudio, peaks, sampleRate } from '#lib/audio.js';
 	import { transcribe } from '#lib/transcription/client.js';
+	import ConversionProgress from '#lib/transcription/ConversionProgress.svelte';
 	import type { Update } from '#lib/transcription/worker.js';
 
 	let mode = $state<'file' | 'mic'>('file');
@@ -133,16 +134,27 @@
 				progress = data;
 				return;
 			}
-			progress = undefined;
 			cancel = undefined;
 			if (data.state === 'error') {
+				progress = undefined;
 				error = data.message;
 				return;
 			}
 			if (!clip) return;
 			session.take = { file: clip.file, samples: clip.samples, result: data };
-			showResult(data);
+			progress = {
+				state: 'progress',
+				percent: 100,
+				label: 'Création du MIDI',
+				engine: data.engine
+			};
 		});
+	}
+
+	function finishConversion() {
+		if (!session.take || !progress) return;
+		progress = undefined;
+		showResult(session.take.result);
 	}
 </script>
 
@@ -283,20 +295,27 @@
 					</div>
 				{/if}
 				{#if progress}
-					<div class="processing" role="status">
-						<h2>{progress.label}</h2>
-						<progress max="100" value={progress.percent} aria-label="Progression de la conversion"
-						></progress>
+					<div class="processing">
+						<ConversionProgress
+							label={progress.label}
+							percent={progress.percent}
+							oncomplete={finishConversion}
+						/>
 						<p>Gardez cet onglet ouvert pendant la conversion.</p>
-						<button
-							class="secondary"
-							onclick={() => {
-								cancel?.();
-								progress = undefined;
-							}}
-						>
-							Annuler
-						</button>
+						{#if progress.percent === 100}
+							<button class="secondary" onclick={finishConversion}>Afficher le résultat</button>
+						{:else}
+							<button
+								class="secondary"
+								onclick={() => {
+									cancel?.();
+									cancel = undefined;
+									progress = undefined;
+								}}
+							>
+								Annuler
+							</button>
+						{/if}
 					</div>
 				{:else if result}
 					<h2 role="status"><Check size={22} />Conversion terminée</h2>

@@ -64,17 +64,22 @@ async function convert(audio: Float32Array, engine: Engine) {
 			audio.subarray(Math.max(0, base * hop), base * hop + segment),
 			Math.max(0, -base * hop)
 		);
-		const percent = 15 + Math.floor((80 * index) / total);
-		report({
-			state: 'progress',
-			label: `Analyse du piano · ${index + 1} / ${total}`,
-			percent,
-			engine
-		});
+		// Also report work within a window so single-window clips progress too.
+		function analysis(fraction: number) {
+			report({
+				state: 'progress',
+				label: 'Analyse du piano',
+				percent: 15 + Math.floor((80 * (index + fraction)) / total),
+				engine
+			});
+		}
+		analysis(0);
 		const { data, frames } = extract(chunk);
+		analysis(0.2);
 		const { S, ctx } = await session.run({
 			featuresBatch: new Tensor('float32', data, [1, frames, 229, 6])
 		});
+		analysis(0.85);
 		const intervals = decode(S.data as Float32Array, frames, result.from);
 		if (intervals.length) {
 			const endpoints = endpointFeatures(intervals, ctx.data as Float32Array, frames);
