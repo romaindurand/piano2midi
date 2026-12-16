@@ -4,7 +4,6 @@
 	import {
 		ArrowLeft,
 		AudioLines,
-		ChevronDown,
 		Pencil,
 		ScissorsLineDashed,
 		Undo2,
@@ -61,7 +60,14 @@
 
 	let mix = $state(50);
 	let speed = $state(100);
+	const pedalDisplay = {
+		off: { label: 'Désactivé', next: 'discreet' },
+		discreet: { label: 'Discret', next: 'extended' },
+		extended: { label: 'Étendu', next: 'off' }
+	} as const;
 	let pedalMode = $state<PedalMode>('off');
+	const pedal = $derived(pedalDisplay[pedalMode]);
+	const pedalHint = $derived(`${pedal.label} → ${pedalDisplay[pedal.next].label}`);
 	let editing = $state(false);
 	let spectrogram: Spectrogram | undefined;
 	let showingSpectrum = $state(false);
@@ -112,9 +118,9 @@
 		speed = percent;
 		updateTempo();
 	}
-	function setPedalMode(mode: PedalMode) {
-		pedalMode = mode;
-		roll?.setPedalMode(mode);
+	function cyclePedalMode() {
+		pedalMode = pedal.next;
+		roll?.setPedalMode(pedalMode);
 	}
 	function draw(canvas: HTMLCanvasElement) {
 		const score = song.score;
@@ -390,13 +396,7 @@
 			}
 			return;
 		}
-		if (
-			event.altKey ||
-			event.ctrlKey ||
-			event.metaKey ||
-			event.target instanceof HTMLInputElement ||
-			event.target instanceof HTMLSelectElement
-		)
+		if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement)
 			return;
 		if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
 			event.preventDefault();
@@ -589,7 +589,14 @@
 			</div>
 
 			<div class="tools">
-				<label class="pedal" data-mode={pedalMode} title="Affichage de la pédale de sustain">
+				<button
+					class="pedal"
+					data-mode={pedalMode}
+					aria-label={`Affichage de la pédale · ${pedal.label}`}
+					aria-pressed={pedalMode !== 'off'}
+					title={`Affichage de la pédale · ${pedalHint}`}
+					onclick={cyclePedalMode}
+				>
 					<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
 						<rect
 							x="1.5"
@@ -609,15 +616,7 @@
 							/>{/if}
 					</svg>
 					<span>Pédale</span>
-					<ChevronDown size={14} />
-					<select aria-label="Affichage de la pédale" bind:value={() => pedalMode, setPedalMode}>
-						<optgroup label="Pédale de sustain">
-							<option value="off">Désactivé</option>
-							<option value="discreet">Discret</option>
-							<option value="extended">Étendu</option>
-						</optgroup>
-					</select>
-				</label>
+				</button>
 				<button
 					class="edit"
 					aria-label="Mode édition"
@@ -970,32 +969,19 @@
 		gap: 14px;
 		margin-left: auto;
 	}
-	.pedal {
-		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 4px;
-		height: 36px;
+	.controls .pedal {
+		width: auto;
+		min-width: 36px;
+		padding-inline: 8px;
+		gap: 5px;
 		font-size: 13px;
-		font-weight: 650;
 		border-radius: 8px;
 	}
-	.pedal:not([data-mode='off']),
-	.pedal:hover {
+	.controls .pedal[aria-pressed='true'] {
 		color: #ffb65c;
 	}
-	.pedal:has(select:focus-visible) {
-		outline: 2px solid var(--lime);
-		outline-offset: 3px;
-	}
-	.pedal select {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		opacity: 0;
-		cursor: pointer;
+	.controls .pedal[data-mode='extended'] {
+		background: #ffb65c1a;
 	}
 	.controls .edit {
 		gap: 7px;

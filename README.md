@@ -8,7 +8,7 @@ Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exem
 
 Après une conversion, choisissez **Ouvrir dans le lecteur**. Survolez **Mix** ou touchez ce bouton pour régler le fondu vertical entre l’enregistrement d’origine et le piano MIDI. Le volume général apparaît de la même façon sur l’icône du haut-parleur. Cliquez sur **Original** ou **MIDI** pour isoler une piste. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
 
-Le menu **Pédale** affiche les appuis de sustain du MIDI (CC64). L’affichage est désactivé par défaut. En mode **Discret**, les appuis défilent en ambre dans une colonne à droite du clavier. En mode **Étendu**, une bande translucide se prolonge sous les notes pendant chaque appui. Ces réglages ne changent ni le son ni le fichier exporté. L’exemple « Éclats d’aube » comporte des appuis de pédale.
+Le bouton **Pédale** fait défiler trois modes d’affichage des appuis de sustain du MIDI (CC64). L’affichage est désactivé par défaut. Un premier clic active le mode **Discret**, avec une colonne ambre à droite du clavier. Un deuxième clic active le mode **Étendu**, avec une bande translucide sous les notes pendant chaque appui. Un troisième clic masque la pédale. Ces réglages ne changent ni le son ni le fichier exporté. L’exemple « Éclats d’aube » comporte des appuis de pédale.
 
 Dans les commandes au-dessus des notes, **−** et **+** ajustent la vitesse de 25 à 100 % par pas de 5 points. Cliquez sur le pourcentage pour revenir à 100 %. La barre fine permet de se déplacer dans le morceau. Le bouton à droite agrandit le lecteur en plein écran. Utilisez le même bouton ou **Échap** pour en sortir.
 
@@ -30,7 +30,7 @@ Activez le crayon **Édition** pour modifier un MIDI importé, une transcription
 
 ### Édition de la pédale
 
-Activez **Édition** et choisissez **Pédale → Discret** ou **Étendu**. Les gestes se font dans la colonne ambre à droite du clavier, sans aperçu sonore. En mode étendu, la bande translucide laisse les notes de piano accessibles.
+Activez **Édition** et appuyez sur **Pédale** pour afficher la colonne ambre à droite du clavier. Les gestes se font dans cette colonne, sans aperçu sonore. En mode étendu, la bande translucide laisse les notes de piano accessibles.
 
 - Double-cliquez ou touchez deux fois un espace libre de la colonne pour créer un appui. Il reprend la durée de l’appui le plus proche, ou 0,5 seconde pour le premier. Il s’arrête au plus tard au début du suivant.
 - Tirez le bord inférieur pour déplacer le début, ou le bord supérieur pour déplacer la fin.

@@ -165,6 +165,15 @@ try {
 		assert(await page.getByRole('button', { name: 'Accélérer' }).isDisabled());
 
 		const spectrum = page.getByRole('button', { name: 'Spectrogramme' });
+		const pedal = page.getByRole('button', { name: 'Affichage de la pédale' });
+		assert.equal(await pedal.getAttribute('data-mode'), 'off');
+		await pedal.click();
+		assert.equal(await pedal.getAttribute('data-mode'), 'discreet');
+		await pedal.press('Space');
+		assert.equal(await pedal.getAttribute('data-mode'), 'extended');
+		await pedal.press('Enter');
+		assert.equal(await pedal.getAttribute('data-mode'), 'off');
+		assert(await page.getByRole('button', { name: 'Lecture', exact: true }).isVisible());
 		const edit = page.getByRole('button', { name: 'Mode édition' });
 		assert.equal(await edit.getAttribute('aria-pressed'), 'false');
 		await spectrum.click();
