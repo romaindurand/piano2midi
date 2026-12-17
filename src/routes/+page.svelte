@@ -5,7 +5,9 @@
 	import { fly, slide } from 'svelte/transition';
 	import { resolve } from '$app/paths';
 	import { onDestroy, onMount } from 'svelte';
-	import { getSession, type Recording } from '#lib/player/session.js';
+	import { getSession, type Recording } from '#lib/player/session.svelte.js';
+	import type { Result, Draft } from '#lib/player/drafts.js';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import {
 		ArrowRight,
 		BrainCircuit,
@@ -44,10 +46,10 @@
 	const session = getSession();
 	let clip = $state.raw<Recording & { url: string; waveform: number[] }>();
 	let progress = $state<Extract<Update, { state: 'progress' }>>();
-	let result = $state.raw<Extract<Update, { state: 'done' }>>();
+	let result = $state.raw<Result>();
 	let engine = $derived(progress?.engine ?? result?.engine);
-	let noteCount = $derived(result?.events.filter((e) => e.pitch > 0).length ?? 0);
-	let pedalCount = $derived((result?.events.length ?? 0) - noteCount);
+	let noteCount = $derived(result?.notes ?? 0);
+	let pedalCount = $derived(result?.pedals ?? 0);
 	let midiUrl = $state('');
 	let midiName = $derived(clip?.file.name.replace(/\.[^.]*$/, '') + '.mid');
 	let original: HTMLAudioElement | undefined;
@@ -60,23 +62,40 @@
 		clip = { file, samples, url: URL.createObjectURL(file), waveform: peaks(samples) };
 	}
 
-	function showResult(data: Extract<Update, { state: 'done' }>) {
+	function showResult(data: Result) {
 		mode = 'file';
 		result = data;
 		midiUrl = URL.createObjectURL(new Blob([data.midi], { type: 'audio/midi' }));
 	}
 
 	onMount(() => {
-		if (session.take) {
-			const { file, samples, result } = session.take;
+		if (session.recording) {
+			const { file, samples } = session.recording;
 			showClip(file, samples);
-			showResult(result);
+			if (session.draft?.result) showResult(session.draft.result);
 		}
 	});
 
+	beforeNavigate(({ willUnload, cancel }) => {
+		if (
+			!willUnload &&
+			progress &&
+			!session.draft?.result &&
+			!confirm(t('Interrompre la conversion ?'))
+		)
+			cancel();
+	});
+
+	async function resume(draft: Draft) {
+		if ((await session.resume(draft)) && draft.result) await goto(resolve('/player'));
+	}
+
 	function clear() {
-		session.take = undefined;
+		if (session.draft && !confirm(t('Supprimer le brouillon actuel de cet appareil ?')))
+			return false;
+		session.clear();
 		dispose();
+		return true;
 	}
 
 	function dispose() {
@@ -97,8 +116,7 @@
 	onDestroy(dispose);
 
 	function switchMode(next: typeof mode) {
-		if (mode !== next) {
-			clear();
+		if (mode !== next && clear()) {
 			mode = next;
 		}
 	}
@@ -122,7 +140,7 @@
 			const samples = await decodeAudio(file);
 			if (id !== generation) return;
 			// Keep the previous MIDI available until the replacement decodes.
-			clear();
+			if (!clear()) return;
 			showClip(file, samples);
 		} catch (reason) {
 			if (id === generation)
@@ -135,6 +153,11 @@
 	function convert() {
 		if (!clip) return;
 		original?.pause();
+		if (!session.draft)
+			session.start(clip.file.name.replace(/\.[^.]*$/, ''), {
+				file: clip.file,
+				samples: clip.samples
+			});
 		error = '';
 		progress = {
 			state: 'progress',
@@ -154,7 +177,13 @@
 				return;
 			}
 			if (!clip) return;
-			session.take = { file: clip.file, samples: clip.samples, result: data };
+			const notes = data.events.filter((e) => e.pitch > 0).length;
+			session.complete({
+				midi: data.midi,
+				engine: data.engine,
+				notes,
+				pedals: data.events.length - notes
+			});
 			progress = {
 				state: 'progress',
 				phase: 'analysis',
@@ -166,9 +195,9 @@
 	}
 
 	function finishConversion() {
-		if (!session.take || !progress) return;
+		if (!session.draft?.result || !progress) return;
 		progress = undefined;
-		showResult(session.take.result);
+		showResult(session.draft.result);
 	}
 </script>
 
@@ -197,6 +226,30 @@
 		<h1>{t('Transcrivez vos morceaux de piano en')} <em>MIDI</em> {t('et éditez chaque note.')}</h1>
 		<img src={piano} alt="" width="550" height="270" />
 	</section>
+	{#if !clip && !reading && mode === 'file'}
+		{#each session.draft ? [session.draft] : session.available as draft (draft.id)}
+			<div class="draft">
+				<div>
+					<strong>{draft.name}</strong><br />{t('Brouillon local')} · {new Date(
+						draft.updated
+					).toLocaleString()}
+				</div>
+				{#if session.draft}
+					<a class="secondary" href={resolve('/player')}>{t('Reprendre')}</a>
+					<button onclick={clear}>{t('Supprimer')}</button>
+				{:else}
+					<button class="secondary" onclick={() => resume(draft)}>{t('Reprendre')}</button>
+					<button
+						onclick={() => {
+							if (confirm(t('Supprimer ce brouillon de cet appareil ?'))) session.remove(draft);
+						}}
+					>
+						{t('Supprimer')}
+					</button>
+				{/if}
+			</div>
+		{/each}
+	{/if}
 	<section class="card" aria-label={t('Convertisseur')}>
 		<div class="tabs">
 			<button
@@ -381,10 +434,16 @@
 								<a class="primary" href={resolve('/player')}>
 									<Piano size={18} />{t('Ouvrir dans le lecteur')}
 								</a>
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- local Blob URL -->
-								<a class="secondary" href={midiUrl} download={midiName}>
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- local Blob URL -->
+								<a
+									class="secondary"
+									href={midiUrl}
+									download={midiName}
+									onclick={() => session.download()}
+								>
 									<Download size={18} />{t('Télécharger le MIDI')}
 								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							</div>
 						</div>
 					{:else}
@@ -443,3 +502,26 @@
 		)}
 	</p>
 </dialog>
+
+<style>
+	.draft {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		flex-wrap: wrap;
+		border: 1px solid var(--border);
+		border-radius: 16px;
+		padding: 14px 20px;
+		margin-bottom: 12px;
+		color: var(--muted);
+		font-size: 13px;
+	}
+	.draft div {
+		flex: 1 1 200px;
+		overflow-wrap: anywhere;
+	}
+	.draft strong {
+		color: var(--lime);
+		font-size: 15px;
+	}
+</style>

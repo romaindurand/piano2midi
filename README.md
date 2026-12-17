@@ -2,6 +2,14 @@
 
 Application SvelteKit en TypeScript pour transcrire du piano solo dans le navigateur. Importez un enregistrement, glissez-le dans la zone de dépôt ou utilisez le micro. Après conversion, téléchargez le fichier `.mid` ou ouvrez le lecteur pour écouter et éditer les notes. Pour traiter un autre morceau, déposez-le dans la zone qui réapparaît au-dessus de l’audio original.
 
+## Brouillons locaux
+
+Dès le lancement de la conversion, le navigateur conserve une copie de l’audio dans IndexedDB, y compris pour un enregistrement au micro. Après une interruption, vous pouvez relancer la conversion depuis cet audio. Le MIDI est enregistré à la fin de la conversion, à l’ouverture d’un fichier MIDI et après chaque série de corrections.
+
+Le même onglet reprend automatiquement le brouillon après un rechargement. Dans un nouvel onglet, utilisez **Reprendre** ou **Supprimer** sur la page du convertisseur. Pour supprimer une transcription ouverte, retirez le fichier audio. Les brouillons de plus de sept jours sont supprimés à la prochaine ouverture de l’application.
+
+La récupération dépend de l’espace disponible et des données du site conservées par le navigateur. Les dernières modifications peuvent manquer en cas d’arrêt brutal. L’historique d’annulation ne survit pas à un rechargement. Téléchargez le fichier `.mid` pour le conserver.
+
 ## Lecteur MIDI
 
 Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exemple démarre avec le bouton de lecture. Pour jouer votre propre morceau, ouvrez ou déposez un fichier `.mid` ou `.midi` de type 0 ou 1. Le lecteur regroupe les pistes, suit les changements de tempo et interprète tous les instruments au piano. Les notes turquoise correspondent à la main gauche et les vertes à la main droite.

@@ -22,7 +22,7 @@ export type Score = {
 	clock: { tick(seconds: number): number; seconds(tick: number): number };
 };
 
-export function readScore(bytes: Uint8Array): Score {
+export function readScore(bytes: Uint8Array, allowEmpty = false): Score {
 	let data: MidiData;
 	try {
 		data = parseMidi(bytes);
@@ -109,7 +109,7 @@ export function readScore(bytes: Uint8Array): Score {
 			note.end = note.release = Math.max(clock.seconds(clock.tick(note.start) + 1), seconds);
 		}
 	}
-	if (!notes.length) throw new Error('Ce fichier MIDI ne contient aucune note.');
+	if (!notes.length && !allowEmpty) throw new Error('Ce fichier MIDI ne contient aucune note.');
 	for (const channel of sustained.keys()) releasePedal(channel);
 	for (const queue of pressed.values()) {
 		for (const note of queue) note.end = note.release = Math.max(note.start + 0.15, seconds);

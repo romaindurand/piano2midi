@@ -179,8 +179,7 @@ export class MidiEditor {
 		const { clock, sources, notes } = this.score;
 		// If all notes were deleted, use the first original piano track.
 		const source = nearest ? sources.get(nearest) : sources.values().next().value;
-		if (!source) return;
-		const { channel, track } = source;
+		const { channel, track } = source ?? { channel: 0, track: 0 };
 		const tick = Math.max(0, clock.tick(time));
 		const start = clock.seconds(tick);
 		const duration = nearest ? nearest.end - nearest.start : 0.5;

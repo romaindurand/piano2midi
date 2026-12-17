@@ -17,6 +17,14 @@ function repeatedNotes() {
 }
 
 describe('MIDI editing', () => {
+	it('can add notes after restoring a draft whose last note was deleted', () => {
+		const editor = repeatedNotes();
+		for (const note of [...editor.score.notes]) editor.change(note, null);
+		const restored = new MidiEditor(readScore(editor.exportMidi(), true));
+		restored.add(60, 0);
+		expect(readScore(restored.exportMidi()).notes).toHaveLength(1);
+	});
+
 	it('restores a deleted chord member at the same position in the score', () => {
 		const editor = new MidiEditor(example());
 		const chord = editor.score.notes.slice(0, 2);

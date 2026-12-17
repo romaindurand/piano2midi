@@ -28,7 +28,7 @@
 	import LanguageSelect from '#lib/LanguageSelect.svelte';
 	import logo from '#lib/assets/favicon.svg';
 	import { time, sampleRate } from '#lib/audio.js';
-	import { getSession, type Recording } from '#lib/player/session.js';
+	import { getSession, type Recording } from '#lib/player/session.svelte.js';
 	import { createSpectrogram, type Spectrogram } from '#lib/player/spectrogram.js';
 	import Mixer from '#lib/player/Mixer.svelte';
 	import PercentControl from '#lib/player/PercentControl.svelte';
@@ -46,24 +46,31 @@
 	type Song = { name: string; score: Score; original?: Recording; demo?: boolean };
 	const session = getSession();
 	function initialSong(): Song {
-		const take = session.take;
-		if (!take) return { name: 'Éclats d’aube', score: example(), demo: true };
-		const score = readScore(take.result.midi);
-		score.duration = Math.max(score.duration, take.samples.length / sampleRate);
-		return { name: take.file.name.replace(/\.[^.]*$/, ''), score, original: take };
+		const draft = session.draft;
+		if (!draft?.result) return { name: 'Éclats d’aube', score: example(), demo: true };
+		const score = session.editor?.score ?? readScore(draft.result.midi, true);
+		const original = session.recording;
+		if (original) score.duration = Math.max(score.duration, original.samples.length / sampleRate);
+		return { name: draft.name, score, original };
 	}
 
 	let song = $state.raw(initialSong());
-	let position = $state(0);
+	const view = session.view;
+	let position = $state(
+		Math.min(
+			view?.position ?? 0,
+			untrack(() => song.score.duration)
+		)
+	);
 	let playing = $state(false);
 	let loading = $state(false);
 	let error = $state('');
 	let repeat = $state(false);
-	let volume = $state(85);
+	let volume = $state(view?.volume ?? 85);
 
-	let mix = $state(50);
-	let speed = $state(100);
-	let zoom = $state(100);
+	let mix = $state(view?.mix ?? 50);
+	let speed = $state(view?.speed ?? 100);
+	let zoom = $state(view?.zoom ?? 100);
 	const pedalDisplay = {
 		off: { label: 'Désactivé', next: 'discreet' },
 		discreet: { label: 'Discret', next: 'extended' },
@@ -76,7 +83,7 @@
 	let spectrogram: Spectrogram | undefined;
 	let showingSpectrum = $state(false);
 	let splitting = $state(false);
-	let editor = untrack(() => new MidiEditor(song.score));
+	let editor = untrack(() => session.editor ?? new MidiEditor(song.score));
 	let status = $state.raw(editor.status);
 	let selection = $state.raw<Selection>();
 	let velocity = $state(0);
@@ -197,7 +204,13 @@
 		loading = false;
 		canStretch = true;
 	}
+	function rememberView() {
+		if (session.draft?.result && (!song.demo || session.editor === editor))
+			session.rememberView({ position, zoom, speed, volume, mix });
+	}
+
 	onDestroy(() => {
+		rememberView();
 		loadId++;
 		spectrogram?.destroy();
 		dispose();
@@ -380,8 +393,21 @@
 		closeSelection();
 		splitting = !splitting;
 	}
+	function snapshot() {
+		return {
+			midi: editor.exportMidi([t('Main gauche'), t('Main droite')]),
+			notes: editor.score.notes.length,
+			pedals: editor.score.pedals.length,
+			engine: session.draft?.result?.engine
+		};
+	}
+
 	function refresh() {
 		status = editor.status;
+		if (status.dirty && !session.draft?.result) {
+			session.start(t(song.name), undefined, snapshot());
+		}
+		if (session.draft?.result) session.change(editor, snapshot);
 		roll?.edit(editing && !splitting, selection?.note);
 		if (playing || scrubbing || position > status.duration) seek(position);
 	}
@@ -432,6 +458,14 @@
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			if (id !== loadId) return;
 			const score = readScore(bytes);
+			if (session.draft && !confirm(t('Supprimer le brouillon actuel de cet appareil ?'))) return;
+			const name = file.name.replace(/\.midi?$/i, '');
+			if (session.draft) session.clear();
+			session.start(name, undefined, {
+				midi: bytes,
+				notes: score.notes.length,
+				pedals: score.pedals.length
+			});
 			dispose();
 			position = 0;
 			error = '';
@@ -441,7 +475,7 @@
 			splitting = false;
 			editor = new MidiEditor(score);
 			status = editor.status;
-			song = { name: file.name.replace(/\.midi?$/i, ''), score };
+			song = { name, score };
 		} catch (reason) {
 			error = reason instanceof Error ? reason.message : 'Impossible de lire ce fichier MIDI.';
 		}
@@ -455,7 +489,8 @@
 		link.href = url;
 		link.download = (song.demo ? t(song.name) : song.name) + '.mid';
 		link.click();
-		editor.markSaved();
+		if (session.draft?.result) session.download();
+		else editor.markSaved();
 		status = editor.status;
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
@@ -468,7 +503,12 @@
 		content={t('Écoutez un fichier MIDI au piano et suivez les notes sur un clavier animé.')}
 	/>
 </svelte:head>
-<svelte:document bind:fullscreenElement />
+<svelte:document
+	bind:fullscreenElement
+	onvisibilitychange={() => {
+		if (document.hidden) rememberView();
+	}}
+/>
 <svelte:window
 	onkeydown={keydown}
 	onpointerdown={(event: PointerEvent) => {
@@ -491,13 +531,13 @@
 
 {#snippet downloadButton()}
 	<button
-		class={['secondary', 'save', { dirty: status.dirty }]}
+		class={['secondary', 'save', { dirty: session.edited }]}
 		onclick={download}
 		aria-label={t('Télécharger le MIDI')}
-		title={status.dirty ? t('Télécharger le MIDI modifié') : t('Télécharger le MIDI')}
+		title={session.edited ? t('Télécharger le MIDI modifié') : t('Télécharger le MIDI')}
 	>
 		<Download size={18} />
-		{#if status.dirty}<span
+		{#if session.edited}<span
 				class="dot"
 				role="status"
 				aria-label={t('Modifications non enregistrées')}

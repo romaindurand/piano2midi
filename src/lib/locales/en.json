@@ -160,5 +160,17 @@
 	"revenir à 100 %": "reset to 100%",
 	"Main gauche": "Left hand",
 	"Main droite": "Right hand",
-	"Langue": "Language"
+	"Langue": "Language",
+	"Interrompre la conversion ?": "Stop the conversion?",
+	"Supprimer le brouillon actuel de cet appareil ?": "Delete the current draft from this device?",
+	"Supprimer ce brouillon de cet appareil ?": "Delete this draft from this device?",
+	"Brouillon local": "Local draft",
+	"Reprendre": "Resume",
+	"Supprimer": "Delete",
+	"Chargement…": "Loading…",
+	"Enregistrement local…": "Saving locally…",
+	"Brouillon enregistré sur cet appareil.": "Draft saved on this device.",
+	"Audio et MIDI supprimés à la prochaine visite après 7 jours d’inactivité.": "Audio and MIDI are deleted on your next visit after 7 days without edits.",
+	"Brouillon local indisponible. Téléchargez votre MIDI pour le conserver.": "Local draft unavailable. Download your MIDI to keep it.",
+	"Session restaurée.": "Session restored."
 }

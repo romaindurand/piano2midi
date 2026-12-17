@@ -160,5 +160,17 @@
 	"revenir à 100 %": "revenir à 100 %",
 	"Main gauche": "Main gauche",
 	"Main droite": "Main droite",
-	"Langue": "Langue"
+	"Langue": "Langue",
+	"Interrompre la conversion ?": "Interrompre la conversion ?",
+	"Supprimer le brouillon actuel de cet appareil ?": "Supprimer le brouillon actuel de cet appareil ?",
+	"Supprimer ce brouillon de cet appareil ?": "Supprimer ce brouillon de cet appareil ?",
+	"Brouillon local": "Brouillon local",
+	"Reprendre": "Reprendre",
+	"Supprimer": "Supprimer",
+	"Chargement…": "Chargement…",
+	"Enregistrement local…": "Enregistrement local…",
+	"Brouillon enregistré sur cet appareil.": "Brouillon enregistré sur cet appareil.",
+	"Audio et MIDI supprimés à la prochaine visite après 7 jours d’inactivité.": "Audio et MIDI supprimés à la prochaine visite après 7 jours d’inactivité.",
+	"Brouillon local indisponible. Téléchargez votre MIDI pour le conserver.": "Brouillon local indisponible. Téléchargez votre MIDI pour le conserver.",
+	"Session restaurée.": "Session restaurée."
 }
