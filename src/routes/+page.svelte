@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { useI18n } from '#lib/i18n.js';
+	const { t } = useI18n();
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fly, slide } from 'svelte/transition';
 	import { resolve } from '$app/paths';
@@ -15,7 +17,6 @@
 		Gpu,
 		Mic,
 		Piano,
-		ShieldCheck,
 		Upload,
 		X,
 		FileAudio,
@@ -23,6 +24,7 @@
 	} from '@lucide/svelte';
 	import Player from '#lib/Player.svelte';
 	import Recorder from '#lib/Recorder.svelte';
+	import LanguageSelect from '#lib/LanguageSelect.svelte';
 	import logo from '#lib/assets/favicon.svg';
 	import piano from '#lib/assets/piano.svg';
 	import demo from '#lib/demo.json';
@@ -115,7 +117,7 @@
 			if (!file) {
 				const response = await fetch('/prelude.mp3');
 				if (!response.ok) throw new Error('Exemple indisponible.');
-				file = new File([await response.blob()], 'Prélude en do.mp3', { type: 'audio/mpeg' });
+				file = new File([await response.blob()], t('Prélude en do.mp3'), { type: 'audio/mpeg' });
 			}
 			const samples = await decodeAudio(file);
 			if (id !== generation) return;
@@ -171,27 +173,31 @@
 </script>
 
 <svelte:head>
-	<title>Piano2MIDI — Conversion et édition MIDI</title>
+	<title>{t('Piano2MIDI — Conversion et édition MIDI')}</title>
 	<meta
 		name="description"
-		content="Transcrivez vos enregistrements de piano en MIDI et éditez les notes directement dans votre navigateur."
+		content={t(
+			'Transcrivez vos enregistrements de piano en MIDI et éditez les notes directement dans votre navigateur.'
+		)}
 	/>
 </svelte:head>
 
 <header>
 	<div class="bar">
 		<div class="brand"><img src={logo} width="34" height="34" alt="" />Piano<span>2</span>MIDI</div>
-		<a class="reader-link" href={resolve('/player')}><Piano size={18} />Lecteur MIDI</a>
-		<div class="privacy"><ShieldCheck size={17} />Traitement local</div>
-		<button class="help" onclick={() => help.showModal()}><CircleHelp size={17} />Aide</button>
+		<a class="reader-link" href={resolve('/player')}><Piano size={18} />{t('Lecteur MIDI')}</a>
+		<LanguageSelect />
+		<button class="help" onclick={() => help.showModal()}>
+			<CircleHelp size={17} />{t('Aide')}
+		</button>
 	</div>
 </header>
 <main>
 	<section class="hero">
-		<h1>Transcrivez vos morceaux de piano en <em>MIDI</em> et éditez chaque note.</h1>
+		<h1>{t('Transcrivez vos morceaux de piano en')} <em>MIDI</em> {t('et éditez chaque note.')}</h1>
 		<img src={piano} alt="" width="550" height="270" />
 	</section>
-	<section class="card" aria-label="Convertisseur">
+	<section class="card" aria-label={t('Convertisseur')}>
 		<div class="tabs">
 			<button
 				class={{ active: mode === 'file' }}
@@ -199,7 +205,7 @@
 				disabled={!!progress}
 				onclick={() => switchMode('file')}
 			>
-				<Upload size={18} />Importer<span>un fichier</span>
+				<Upload size={18} />{t('Importer')}<span>{t('un fichier')}</span>
 			</button>
 			<button
 				class={{ active: mode === 'mic' }}
@@ -207,15 +213,15 @@
 				disabled={!!progress}
 				onclick={() => switchMode('mic')}
 			>
-				<Mic size={18} />Enregistrer
+				<Mic size={18} />{t('Enregistrer')}
 			</button>
 			<div class="model"><BrainCircuit size={15} />Transkun V2</div>
 		</div>
 		{#if reading}
 			<div class="zone">
 				<AudioLines size={36} />
-				<h2 role="status">Décodage audio…</h2>
-				<button class="secondary" onclick={cancelReading}>Annuler</button>
+				<h2 role="status">{t('Décodage audio…')}</h2>
+				<button class="secondary" onclick={cancelReading}>{t('Annuler')}</button>
 			</div>
 		{:else if mode === 'file' && (!clip || result)}
 			<input
@@ -234,7 +240,7 @@
 			<div
 				class={['zone drop', { dragging, compact: !!result }]}
 				role="group"
-				aria-label="Zone de dépôt audio"
+				aria-label={t('Zone de dépôt audio')}
 				ondragover={(e) => {
 					e.preventDefault();
 					dragging = true;
@@ -255,11 +261,11 @@
 					</div>
 				{/if}
 				<div>
-					<h2>{dragging ? 'Déposez le fichier ici' : 'Glissez-déposez un fichier audio'}</h2>
-					<p>MP3, WAV, FLAC, M4A, OGG <span>·</span> 100 Mo max.</p>
+					<h2>{dragging ? t('Déposez le fichier ici') : t('Glissez-déposez un fichier audio')}</h2>
+					<p>MP3, WAV, FLAC, M4A, OGG <span>·</span> {t('100 Mo max.')}</p>
 				</div>
 				<button class={result ? 'secondary' : 'primary'} onclick={() => input.click()}>
-					<FolderOpen size={19} />Parcourir les fichiers
+					<FolderOpen size={19} />{t('Parcourir les fichiers')}
 				</button>
 			</div>
 			{#if !clip}
@@ -267,9 +273,16 @@
 					class="example player"
 					out:slide|global={{ duration: prefersReducedMotion.current ? 0 : 160 }}
 				>
-					<Player url="/prelude.mp3" name="Prélude en do" duration={10} waveform={demo} example />
+					<Player
+						url="/prelude.mp3"
+						name={t('Prélude en do')}
+						duration={10}
+						waveform={demo}
+						example
+					/>
 					<button class="sample" onclick={() => void open()}>
-						Essayer l’exemple <ArrowRight size={16} />
+						{t('Essayer l’exemple')}
+						<ArrowRight size={16} />
 					</button>
 				</div>
 			{/if}
@@ -295,7 +308,7 @@
 							waveform={clip.waveform}
 						/>
 					{/key}
-					{#if !progress}<button class="icon" aria-label="Retirer le fichier" onclick={clear}>
+					{#if !progress}<button class="icon" aria-label={t('Retirer le fichier')} onclick={clear}>
 							<X size={19} />
 						</button>{/if}
 				</div>
@@ -305,7 +318,7 @@
 							<Gpu size={17} />GPU · WebGPU
 						{:else}
 							<Cpu size={16} />CPU · WebAssembly
-							{#if engine === 'cpu-fallback'}<span>Repli après échec de WebGPU</span>{/if}
+							{#if engine === 'cpu-fallback'}<span>{t('Repli après échec de WebGPU')}</span>{/if}
 						{/if}
 					</div>
 				{/if}
@@ -315,27 +328,32 @@
 							<div class="processing" in:fly|global={enter} out:fly|global={leave}>
 								{#if progress.phase === 'loading'}
 									<h2 role="status">
-										{progress.label}
+										{t(progress.label)}
 										{#if progress.percent !== undefined}<span class="percentage">
 												{progress.percent} %
 											</span>{/if}
 									</h2>
 									{#if progress.percent === undefined}
-										<progress aria-label={progress.label}></progress>
+										<progress aria-label={t(progress.label)}></progress>
 									{:else}
-										<progress max="100" value={progress.percent} aria-label="Chargement du modèle"
+										<progress
+											max="100"
+											value={progress.percent}
+											aria-label={t('Chargement du modèle')}
 										></progress>
 									{/if}
 								{:else}
 									<ConversionProgress
-										label={progress.label}
+										label={t(progress.label)}
 										percent={progress.percent ?? 0}
 										oncomplete={finishConversion}
 									/>
 								{/if}
-								<p>Gardez cet onglet ouvert pendant la conversion.</p>
+								<p>{t('Gardez cet onglet ouvert pendant la conversion.')}</p>
 								{#if progress.phase === 'analysis' && progress.percent === 100}
-									<button class="secondary" onclick={finishConversion}>Afficher le résultat</button>
+									<button class="secondary" onclick={finishConversion}>
+										{t('Afficher le résultat')}
+									</button>
 								{:else}
 									<button
 										class="secondary"
@@ -345,44 +363,44 @@
 											progress = undefined;
 										}}
 									>
-										Annuler
+										{t('Annuler')}
 									</button>
 								{/if}
 							</div>
 						{/key}
 					{:else if result}
 						<div class="phase" in:fly={enter} out:fly={leave}>
-							<h2 role="status"><Check size={22} />Conversion terminée</h2>
+							<h2 role="status"><Check size={22} />{t('Conversion terminée')}</h2>
 							<p>
-								{noteCount} note{noteCount > 1 ? 's' : ''} · {pedalCount} action{pedalCount === 1
-									? ''
-									: 's'} de pédale
+								{t(noteCount === 1 ? '{count} note' : '{count} notes', { count: noteCount })} ·
+								{t(pedalCount === 1 ? '{count} action de pédale' : '{count} actions de pédale', {
+									count: pedalCount
+								})}
 							</p>
 							<div class="actions">
 								<a class="primary" href={resolve('/player')}>
-									<Piano size={18} />Ouvrir dans le lecteur
+									<Piano size={18} />{t('Ouvrir dans le lecteur')}
 								</a>
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- local Blob URL -->
 								<a class="secondary" href={midiUrl} download={midiName}>
-									<Download size={18} />Télécharger le MIDI
+									<Download size={18} />{t('Télécharger le MIDI')}
 								</a>
 							</div>
 						</div>
 					{:else}
 						<div class="phase" in:fly|global={enter} out:fly={leave}>
-							<h2>Prêt à convertir</h2>
-							<p>La première conversion charge le modèle sur votre appareil.</p>
+							<h2>{t('Prêt à convertir')}</h2>
+							<p>{t('La première conversion charge le modèle sur votre appareil.')}</p>
 							<button class="primary" onclick={convert}>
-								<AudioLines size={19} />Convertir en MIDI
+								<AudioLines size={19} />{t('Convertir en MIDI')}
 							</button>
 						</div>
 					{/if}
 				</div>
 			</div>
 		{/if}
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}<p class="error" role="alert">{t(error)}</p>{/if}
 	</section>
-	<footer><ShieldCheck size={16} />Vos fichiers restent sur votre appareil.</footer>
 </main>
 
 <dialog
@@ -391,31 +409,37 @@
 	}}
 	aria-labelledby="heading"
 >
-	<button class="icon" aria-label="Fermer" onclick={() => help.close()}><X size={20} /></button>
-	<h2 id="heading">Comment ça marche ?</h2>
-	<h3>1. Choisissez un enregistrement</h3>
+	<button class="icon" aria-label={t('Fermer')} onclick={() => help.close()}>
+		<X size={20} />
+	</button>
+	<h2 id="heading">{t('Comment ça marche ?')}</h2>
+	<h3>{t('1. Choisissez un enregistrement')}</h3>
 	<p>
-		Importez jusqu’à 10 minutes de piano solo (100 Mo maximum), utilisez votre micro ou essayez
-		l’exemple. Les formats acceptés dépendent du navigateur.
+		{t(
+			'Importez jusqu’à 10 minutes de piano solo (100 Mo maximum), utilisez votre micro ou essayez l’exemple. Les formats acceptés dépendent du navigateur.'
+		)}
 	</p>
-	<h3>2. Convertissez en MIDI</h3>
+	<h3>{t('2. Convertissez en MIDI')}</h3>
 	<p>
-		Transkun V2 estime les notes, leur durée, leur vélocité et les pédales forte et douce. La
-		première utilisation charge environ 75 à 90 Mo. Le badge indique le moteur du modèle principal.
-		Si WebGPU échoue, la transcription redémarre sur le CPU avec WebAssembly. Même en mode GPU, le
-		processeur prépare l’audio et génère le MIDI.
+		{t(
+			'Transkun V2 estime les notes, leur durée, leur vélocité et les pédales forte et douce. La première utilisation charge environ 75 à 90 Mo. Le badge indique le moteur du modèle principal. Si WebGPU échoue, la transcription redémarre sur le CPU avec WebAssembly. Même en mode GPU, le processeur prépare l’audio et génère le MIDI.'
+		)}
 	</p>
-	<h3>3. Écoutez, éditez et téléchargez</h3>
+	<h3>{t('3. Écoutez, éditez et téléchargez')}</h3>
 	<p>
-		Ouvrez le lecteur pour comparer le MIDI à votre enregistrement. Activez le mode édition pour
-		corriger les notes, puis téléchargez le fichier .mid pour le conserver.
+		{t(
+			'Ouvrez le lecteur pour comparer le MIDI à votre enregistrement. Activez le mode édition pour corriger les notes, puis téléchargez le fichier .mid pour le conserver.'
+		)}
 	</p>
 	<p class="credits">
-		Modèle <a href="https://github.com/Yujia-Yan/Transkun">Transkun</a> de Yujia Yan ·
-		<a href="https://huggingface.co/TuesdayCrowd/transkun-onnx">Export ONNX</a>
-		de Tuesday Crowd. Le lecteur et l’exemple audio utilisent des extraits de
+		{t('Modèle')} <a href="https://github.com/Yujia-Yan/Transkun">Transkun</a>
+		{t('de Yujia Yan ·')}
+		<a href="https://huggingface.co/TuesdayCrowd/transkun-onnx">{t('Export ONNX')}</a>
+		{t('de Tuesday Crowd. Le lecteur et l’exemple audio utilisent des extraits de')}
 		<a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a>
-		d’Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> (échantillons
-		raccourcis, réencodés et mis en boucle pour le lecteur, transposés et mixés pour l’exemple).
+		{t('d’Alexander Holm,')} <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
+		{t(
+			'(échantillons raccourcis, réencodés et mis en boucle pour le lecteur, transposés et mixés pour l’exemple).'
+		)}
 	</p>
 </dialog>

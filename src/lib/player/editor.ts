@@ -239,12 +239,12 @@ export class MidiEditor {
 		return { ...note, end: time, release: this.release(channel, time) };
 	}
 
-	exportMidi() {
+	exportMidi(handNames = ['Main gauche', 'Main droite']) {
 		const { data, clock, sources, notes, bytes } = this.score;
 		if (!this.undoStack.length) return new Uint8Array(bytes);
 		const sustain = pedalExport(this.score, this.originalPedals);
 		if (this.score.divider.length > 1 || data.tracks[0].some(isDividerEvent))
-			return exportHands(this.score, sustain);
+			return exportHands(this.score, sustain, handNames);
 		const present = new Set(notes);
 		const events = new Map<MidiEvent, Note | null>();
 		const additions = data.tracks.map(() => ({
@@ -359,14 +359,15 @@ function pedalExport(score: Score, original: Pedal[]) {
 
 function exportHands(
 	{ data, clock, notes, sources, divider }: Score,
-	sustain: ReturnType<typeof pedalExport>
+	sustain: ReturnType<typeof pedalExport>,
+	handNames: string[]
 ) {
 	const conductor: MidiEvent[] = [
 		dividerEvent(divider),
 		...sustain.tracks.flatMap((track) => track.up)
 	];
-	const left: MidiEvent[] = [{ type: 'trackName', text: 'Main gauche', deltaTime: 0 }];
-	const right: MidiEvent[] = [{ type: 'trackName', text: 'Main droite', deltaTime: 0 }];
+	const left: MidiEvent[] = [{ type: 'trackName', text: handNames[0], deltaTime: 0 }];
+	const right: MidiEvent[] = [{ type: 'trackName', text: handNames[1], deltaTime: 0 }];
 	let end = 0;
 	// Keep the tempo map and channel events (including the pedal) at their
 	// original absolute ticks. A shared channel only needs each event once.

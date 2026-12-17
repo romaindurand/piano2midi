@@ -48,6 +48,7 @@
 	"dependencies": {
 		"@fontsource-variable/manrope": "^5.3.2",
 		"@lucide/svelte": "^1.91.0",
+		"@svelte-i18n/core": "^3.1.0",
 		"fft.js": "^4.0.4",
 		"midi-file": "^1.2.4",
 		"onnxruntime-web": "^1.31.1",

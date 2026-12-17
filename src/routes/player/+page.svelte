@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { useI18n } from '#lib/i18n.js';
+	const i18n = useI18n();
+	const { t } = i18n;
+	const locale = $derived(i18n.getLocale());
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
@@ -19,9 +23,9 @@
 		Piano,
 		Play,
 		Repeat,
-		ShieldCheck,
 		SkipBack
 	} from '@lucide/svelte';
+	import LanguageSelect from '#lib/LanguageSelect.svelte';
 	import logo from '#lib/assets/favicon.svg';
 	import { time, sampleRate } from '#lib/audio.js';
 	import { getSession, type Recording } from '#lib/player/session.js';
@@ -67,7 +71,7 @@
 	} as const;
 	let pedalMode = $state<PedalMode>('off');
 	const pedal = $derived(pedalDisplay[pedalMode]);
-	const pedalHint = $derived(`${pedal.label} → ${pedalDisplay[pedal.next].label}`);
+
 	let editing = $state(false);
 	let spectrogram: Spectrogram | undefined;
 	let showingSpectrum = $state(false);
@@ -396,6 +400,7 @@
 		refresh();
 	}
 	function keydown(event: KeyboardEvent) {
+		if (event.target instanceof HTMLSelectElement) return;
 		if (!bank) return;
 		if (event.key === 'Escape') {
 			if (selection) closeSelection();
@@ -443,10 +448,12 @@
 	}
 
 	function download() {
-		const url = URL.createObjectURL(new Blob([editor.exportMidi()], { type: 'audio/midi' }));
+		const url = URL.createObjectURL(
+			new Blob([editor.exportMidi([t('Main gauche'), t('Main droite')])], { type: 'audio/midi' })
+		);
 		const link = document.createElement('a');
 		link.href = url;
-		link.download = song.name + '.mid';
+		link.download = (song.demo ? t(song.name) : song.name) + '.mid';
 		link.click();
 		editor.markSaved();
 		status = editor.status;
@@ -455,10 +462,10 @@
 </script>
 
 <svelte:head>
-	<title>Lecteur MIDI — Piano2MIDI</title>
+	<title>{t('Lecteur MIDI — Piano2MIDI')}</title>
 	<meta
 		name="description"
-		content="Écoutez un fichier MIDI au piano et suivez les notes sur un clavier animé."
+		content={t('Écoutez un fichier MIDI au piano et suivez les notes sur un clavier animé.')}
 	/>
 </svelte:head>
 <svelte:document bind:fullscreenElement />
@@ -486,11 +493,14 @@
 	<button
 		class={['secondary', 'save', { dirty: status.dirty }]}
 		onclick={download}
-		aria-label="Télécharger le MIDI"
-		title={status.dirty ? 'Télécharger le MIDI modifié' : 'Télécharger le MIDI'}
+		aria-label={t('Télécharger le MIDI')}
+		title={status.dirty ? t('Télécharger le MIDI modifié') : t('Télécharger le MIDI')}
 	>
 		<Download size={18} />
-		{#if status.dirty}<span class="dot" role="status" aria-label="Modifications non enregistrées"
+		{#if status.dirty}<span
+				class="dot"
+				role="status"
+				aria-label={t('Modifications non enregistrées')}
 			></span>{/if}
 	</button>
 {/snippet}
@@ -499,18 +509,20 @@
 		<a class="brand" href={resolve('/')}>
 			<img src={logo} width="34" height="34" alt="" />Piano<span>2</span>MIDI
 		</a>
-		<a class="back" href={resolve('/')}><ArrowLeft size={17} />Convertisseur</a>
-		<div class="privacy"><ShieldCheck size={17} />Traitement local</div>
+		<a class="reader-link" href={resolve('/')}><ArrowLeft size={17} />{t('Convertisseur')}</a>
+		<LanguageSelect />
 	</div>
 </header>
 
 <main>
 	<div class="title-row">
 		<div class="title">
-			<h1><Piano size={19} />Lecteur MIDI</h1>
+			<h1><Piano size={19} />{t('Lecteur MIDI')}</h1>
 			<div class="song">
-				<strong title={song.name}>{song.name}</strong>
-				{#if song.demo}<span>Exemple</span>{/if}
+				<strong title={song.demo ? t(song.name) : song.name}>
+					{song.demo ? t(song.name) : song.name}
+				</strong>
+				{#if song.demo}<span>{t('Exemple')}</span>{/if}
 			</div>
 		</div>
 		<div class="file-actions">
@@ -529,28 +541,29 @@
 				}}
 			/>
 			<button class="secondary open" onclick={() => input.click()}>
-				<FolderOpen size={18} />Ouvrir un MIDI
+				<FolderOpen size={18} />{t('Ouvrir un MIDI')}
 			</button>
 		</div>
 	</div>
 	<section
 		class={['instrument', { expanded }]}
-		aria-label="Lecteur de piano"
+		aria-label={t('Lecteur de piano')}
 		{@attach (element: HTMLElement) => {
 			instrument = element;
 		}}
 	>
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}<p class="error" role="alert">{t(error)}</p>{/if}
 		{#if !canStretch}<p class="error" role="status">
-				Changement de vitesse indisponible pour cet enregistrement. Le navigateur doit autoriser
-				AudioWorklet.
+				{t(
+					'Changement de vitesse indisponible pour cet enregistrement. Le navigateur doit autoriser AudioWorklet.'
+				)}
 			</p>{/if}
 		<div class="controls" inert={!bank}>
 			<button
 				class="start"
 				onclick={() => seek(0)}
-				aria-label="Revenir au début"
-				title="Revenir au début"
+				aria-label={t('Revenir au début')}
+				title={t('Revenir au début')}
 			>
 				<SkipBack size={19} fill="currentColor" />
 			</button>
@@ -558,7 +571,7 @@
 				class="play"
 				disabled={loading}
 				onclick={() => void toggle()}
-				aria-label={loading ? 'Chargement du piano' : playing ? 'Pause' : 'Lecture'}
+				aria-label={loading ? 'Chargement du piano' : playing ? 'Pause' : t('Lecture')}
 			>
 				{#if loading}<span class="spinner"><LoaderCircle size={23} /></span>{:else if playing}<Pause
 						size={21}
@@ -567,9 +580,9 @@
 			</button>
 			<button
 				class="loop"
-				aria-label="Lecture en boucle"
+				aria-label={t('Lecture en boucle')}
 				aria-pressed={repeat}
-				title="Lecture en boucle"
+				title={t('Lecture en boucle')}
 				onclick={() => (repeat = !repeat)}
 			>
 				<Repeat size={19} />
@@ -584,9 +597,9 @@
 				<button
 					class="pedal"
 					data-mode={pedalMode}
-					aria-label={`Affichage de la pédale · ${pedal.label}`}
+					aria-label={`${t('Affichage de la pédale')} · ${t(pedal.label)}`}
 					aria-pressed={pedalMode !== 'off'}
-					title={`Affichage de la pédale · ${pedalHint}`}
+					title={`${t('Affichage de la pédale')} · ${t(pedal.label)} → ${t(pedalDisplay[pedal.next].label)}`}
 					onclick={cyclePedalMode}
 				>
 					<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -607,25 +620,25 @@
 								opacity=".45"
 							/>{/if}
 					</svg>
-					<span>Pédale</span>
+					<span>{t('Pédale')}</span>
 				</button>
 				<button
 					class="edit"
-					aria-label="Mode édition"
+					aria-label={t('Mode édition')}
 					aria-pressed={editing}
-					title="Mode édition"
+					title={t('Mode édition')}
 					onclick={toggleEditing}
 				>
-					<Pencil size={17} /><span>Édition</span>
+					<Pencil size={17} /><span>{t('Édition')}</span>
 				</button>
 				{#if song.original}
 					<button
 						class="spectrum"
-						aria-label="Spectrogramme"
+						aria-label={t('Spectrogramme')}
 						aria-pressed={showingSpectrum}
 						title={showingSpectrum
-							? 'Afficher les repères de temps'
-							: 'Afficher le spectrogramme de l’original'}
+							? t('Afficher les repères de temps')
+							: t('Afficher le spectrogramme de l’original')}
 						onclick={() => setSpectrum(!showingSpectrum)}
 					>
 						<AudioLines size={20} />
@@ -634,25 +647,25 @@
 				{#if editing}
 					<button
 						class="split"
-						aria-label="Séparer les mains"
+						aria-label={t('Séparer les mains')}
 						aria-pressed={splitting}
-						title={splitting ? 'Revenir à l’édition des notes' : 'Séparer les mains'}
+						title={splitting ? t('Revenir à l’édition des notes') : 'Séparer les mains'}
 						onclick={toggleSplit}
 					>
 						<ScissorsLineDashed size={21} />
 					</button>
 					<div class="history">
 						<button
-							aria-label="Annuler la modification"
-							title="Annuler (Ctrl+Z)"
+							aria-label={t('Annuler la modification')}
+							title={t('Annuler (Ctrl+Z)')}
 							disabled={!status.undo}
 							onclick={() => historyStep(false)}
 						>
 							<Undo2 size={17} />
 						</button>
 						<button
-							aria-label="Rétablir la modification"
-							title="Rétablir (Ctrl+Y)"
+							aria-label={t('Rétablir la modification')}
+							title={t('Rétablir (Ctrl+Y)')}
 							disabled={!status.redo}
 							onclick={() => historyStep(true)}
 						>
@@ -666,8 +679,8 @@
 			<button
 				class="fullscreen"
 				onclick={() => void toggleFullscreen()}
-				title={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-				aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+				title={fullscreen ? t('Quitter le plein écran') : t('Plein écran')}
+				aria-label={fullscreen ? t('Quitter le plein écran') : t('Plein écran')}
 			>
 				{#if fullscreen}<Minimize size={20} />{:else}<Maximize size={20} />{/if}
 			</button>
@@ -681,7 +694,7 @@
 			value={position}
 			step="0.01"
 			style:--amount={(position / status.duration) * 100 + '%'}
-			aria-label="Position de lecture"
+			aria-label={t('Position de lecture')}
 			aria-valuetext={time(position)}
 			oninput={(event) => seek(event.currentTarget.valueAsNumber)}
 		/>
@@ -691,17 +704,21 @@
 				class={{ splitting }}
 				title={editing
 					? undefined
-					: 'Appuyez sur une note pour l’entendre. Faites glisser les notes pour avancer ou reculer, ou glissez sur le clavier pour jouer.'}
+					: t(
+							'Appuyez sur une note pour l’entendre. Faites glisser les notes pour avancer ou reculer, ou glissez sur le clavier pour jouer.'
+						)}
 				aria-label={splitting
-					? 'Touchez la partition pour séparer les mains'
-					: 'Piano interactif et notes défilantes, main gauche en turquoise et main droite en vert'}
+					? t('Touchez la partition pour séparer les mains')
+					: t(
+							'Piano interactif et notes défilantes, main gauche en turquoise et main droite en vert'
+						)}
 			></canvas>
 			{#if selection}
 				{@const selected = selection.note}
 				<div
 					class={['note-panel', { 'pedal-panel': !('pitch' in selected) }]}
 					role="group"
-					aria-label={'pitch' in selected ? 'Modifier la note' : 'Modifier l’appui de pédale'}
+					aria-label={'pitch' in selected ? t('Modifier la note') : t('Modifier l’appui de pédale')}
 					style:--x={selection.x * 100 + '%'}
 					style:--y={selection.y * 100 + '%'}
 					style:--offset={selection.x > 0.5 ? '-252px' : '16px'}
@@ -709,22 +726,22 @@
 					<div class="note-heading">
 						{#if 'pitch' in selected}
 							<Piano size={16} />
-							{noteName(selected.pitch)}
+							{noteName(selected.pitch, locale === 'fr')}
 						{:else}
-							Pédale de sustain
+							{t('Pédale de sustain')}
 						{/if}
-						<button aria-label="Fermer le panneau" onclick={closeSelection}>
+						<button aria-label={t('Fermer le panneau')} onclick={closeSelection}>
 							<X size={16} />
 						</button>
 					</div>
 					{#if 'pitch' in selected}
 						<label>
-							Volume de la note <b>{velocity}</b>
+							{t('Volume de la note')} <b>{velocity}</b>
 							<input
 								type="range"
 								min="1"
 								max="127"
-								aria-label="Volume de la note"
+								aria-label={t('Volume de la note')}
 								bind:value={velocity}
 								style:--amount={((velocity - 1) / 126) * 100 + '%'}
 								onchange={() => change(selected, { ...selected, velocity })}
@@ -733,7 +750,7 @@
 					{/if}
 					<button class="remove" onclick={() => change(selected, null)}>
 						<Trash2 size={15} />
-						{'pitch' in selected ? 'Supprimer la note' : 'Supprimer l’appui'}
+						{'pitch' in selected ? t('Supprimer la note') : t('Supprimer l’appui')}
 					</button>
 				</div>
 			{/if}
@@ -741,16 +758,16 @@
 		{#if !bank}
 			<div class="bank-backdrop">
 				{#if bankFailed}
-					<p role="alert">Impossible de charger Salamander Grand Piano.</p>
-					<button class="secondary" onclick={preparePiano}>Réessayer</button>
+					<p role="alert">{t('Impossible de charger Salamander Grand Piano.')}</p>
+					<button class="secondary" onclick={preparePiano}>{t('Réessayer')}</button>
 				{:else}
 					<span class="spinner" aria-hidden="true"><LoaderCircle size={32} /></span>
-					<strong role="status">Chargement du piano</strong>
+					<strong role="status">{t('Chargement du piano')}</strong>
 					<span class="bank-name">
 						Salamander Grand Piano{bankProgress === undefined ? '' : ` · ${bankProgress} %`}
 					</span>
 					{#if bankProgress !== undefined}
-						<progress aria-label="Téléchargement du piano" max="100" value={bankProgress}
+						<progress aria-label={t('Téléchargement du piano')} max="100" value={bankProgress}
 						></progress>
 					{/if}
 				{/if}
@@ -759,45 +776,42 @@
 	</section>
 	<div class="details">
 		{#if showingSpectrum}
-			<span class="instrument-name">Faible <i class="intensity"></i> Fort</span>
+			<span class="instrument-name">{t('Faible')} <i class="intensity"></i> {t('Fort')}</span>
 		{:else}
 			<span class="instrument-name"><Piano size={16} />Salamander Grand Piano</span>
 		{/if}
-		<span>{status.count} note{status.count === 1 ? '' : 's'}</span>
+		<span>{status.count} {t('note')}{status.count === 1 ? '' : 's'}</span>
 		{#if pedalMode !== 'off' && !status.hasPedals}
 			<span class="no-pedal" role="status">
 				{editing && !splitting
-					? 'Double-cliquez ou touchez deux fois la colonne ambre pour ajouter un appui'
-					: 'Aucun appui de pédale dans ce MIDI'}
+					? t('Double-cliquez ou touchez deux fois la colonne ambre pour ajouter un appui')
+					: t('Aucun appui de pédale dans ce MIDI')}
 			</span>
 		{/if}
 		<span class="hint">
 			{splitting
-				? 'Cliquez pour placer un point · Glissez pour le déplacer · Clic droit ou double tap pour le supprimer'
+				? t(
+						'Cliquez pour placer un point · Glissez pour le déplacer · Clic droit ou double tap pour le supprimer'
+					)
 				: showingSpectrum
 					? editing
-						? 'Les harmoniques sont aussi visibles · Double-cliquez pour ajouter une note'
-						: 'Spectrogramme de l’enregistrement original'
+						? t('Les harmoniques sont aussi visibles · Double-cliquez pour ajouter une note')
+						: t('Spectrogramme de l’enregistrement original')
 					: editing
-						? 'Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée'
-						: 'Glissez un fichier .mid ou .midi sur la page'}
+						? t('Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée')
+						: t('Glissez un fichier .mid ou .midi sur la page')}
 		</span>
 	</div>
 	{#if dropping}<div class="drop" role="status">
-			<Piano size={32} />Déposez un fichier MIDI
+			<Piano size={32} />{t('Déposez un fichier MIDI')}
 		</div>{/if}
 </main>
 
 <style>
-	a {
+	.brand {
 		color: inherit;
 		text-decoration: none;
 	}
-	.privacy {
-		border: 0;
-		padding: 0;
-	}
-	.back,
 	h1,
 	.title-row,
 	.song,
@@ -810,16 +824,6 @@
 	.details span {
 		display: flex;
 		align-items: center;
-	}
-	.back {
-		margin-left: 34px;
-		gap: 8px;
-		font-size: 14px;
-		color: #dcdee2;
-		font-weight: 650;
-	}
-	.back:hover {
-		color: var(--lime);
 	}
 	main {
 		width: min(calc(100% - 80px), 1104px);
@@ -1293,13 +1297,6 @@
 		}
 	}
 	@media (max-width: 650px) {
-		.privacy {
-			display: none;
-		}
-		.back {
-			margin-left: auto;
-			font-size: 13px;
-		}
 		main {
 			width: calc(100% - 24px);
 		}

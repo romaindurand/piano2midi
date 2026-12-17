@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { useI18n } from '#lib/i18n.js';
+	const { t } = useI18n();
 	import { onDestroy } from 'svelte';
 	import { AudioLines, Piano, SlidersVertical, Volume2, VolumeX } from '@lucide/svelte';
 
@@ -66,7 +68,7 @@
 		<div
 			class="control"
 			role="group"
-			aria-label="Mixage"
+			aria-label={t('Mixage')}
 			onpointerenter={(e) => hover(e, 'mix')}
 			onpointerleave={leave}
 		>
@@ -84,10 +86,10 @@
 				<div class="popup">
 					<div class="panel">
 						<div class="tracks">
-							<button onclick={() => setMix(0)} title="Écouter uniquement l’original">
+							<button onclick={() => setMix(0)} title={t('Écouter uniquement l’original')}>
 								<AudioLines size={17} /> Original <b>{100 - mix} %</b>
 							</button>
-							<button onclick={() => setMix(100)} title="Écouter uniquement le MIDI">
+							<button onclick={() => setMix(100)} title={t('Écouter uniquement le MIDI')}>
 								<Piano size={17} /> MIDI <b>{mix} %</b>
 							</button>
 						</div>
@@ -97,7 +99,7 @@
 							min="0"
 							max="100"
 							value={mix}
-							aria-label="Fondu entre original et MIDI"
+							aria-label={t('Fondu entre original et MIDI')}
 							aria-orientation="vertical"
 							aria-valuetext={`${100 - mix} % original, ${mix} % MIDI`}
 							oninput={(e) => setMix(e.currentTarget.valueAsNumber)}
@@ -110,7 +112,7 @@
 	<div
 		class="control"
 		role="group"
-		aria-label="Son"
+		aria-label={t('Son')}
 		onpointerenter={(e) => hover(e, 'volume')}
 		onpointerleave={leave}
 	>
@@ -137,7 +139,7 @@
 						style:--amount={volume + '%'}
 						oninput={(e) => setVolume(e.currentTarget.valueAsNumber)}
 					/>
-					<button onclick={mute} aria-label={volume ? 'Couper le son' : 'Réactiver le son'}>
+					<button onclick={mute} aria-label={volume ? t('Couper le son') : t('Réactiver le son')}>
 						{#if volume}<Volume2 size={17} />{:else}<VolumeX size={17} />{/if}
 					</button>
 				</div>

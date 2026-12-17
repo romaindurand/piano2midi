@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { useI18n } from '#lib/i18n.js';
+	const { t } = useI18n();
 	import { Metronome, Minus, Plus, Search } from '@lucide/svelte';
 	import { onDestroy } from 'svelte';
 
@@ -67,19 +69,19 @@
 	</button>
 {/snippet}
 
-<div class="control" role="group" aria-label={label}>
-	{@render adjust(-5, speed ? 'Ralentir' : 'Dézoomer')}
+<div class="control" role="group" aria-label={t(label)}>
+	{@render adjust(-5, speed ? t('Ralentir') : t('Dézoomer'))}
 	<button
 		class="percent"
-		title={`${label} · Revenir à 100 %`}
-		aria-label={`${label} ${value} %, revenir à 100 %`}
+		title={`${t(label)} · ${t('Revenir à 100 %')}`}
+		aria-label={`${t(label)} ${value} %, ${t('revenir à 100 %')}`}
 		{disabled}
 		onclick={() => onchange(100)}
 	>
 		{#if speed}<Metronome size={18} />{:else}<Search size={16} />{/if}
 		{value} %
 	</button>
-	{@render adjust(5, speed ? 'Accélérer' : 'Zoomer')}
+	{@render adjust(5, speed ? t('Accélérer') : t('Zoomer'))}
 </div>
 
 <style>

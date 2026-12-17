@@ -9,7 +9,7 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
 	const browser = await chromium.launch();
 	try {
-		const page = await browser.newPage();
+		const page = await browser.newPage({ locale: 'fr-FR' });
 		await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
 		const address = server.httpServer.address();
 		assert(address && typeof address === 'object');
@@ -22,6 +22,14 @@ try {
 		});
 		await page.goto(origin, { waitUntil: 'networkidle' });
 		assert(await page.evaluate(() => crossOriginIsolated));
+		const language = page.getByRole('combobox', { name: 'Langue' });
+		await language.selectOption('en');
+		await page.getByRole('heading', { name: /Transcribe your piano music/ }).waitFor();
+		assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+		await page.reload();
+		await page.getByRole('combobox', { name: 'Language' }).waitFor();
+		await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+		await page.getByRole('combobox', { name: 'Langue' }).waitFor();
 		const drop = page.getByRole('group', { name: 'Zone de dépôt audio' });
 		assert(await drop.isVisible());
 		await page.setInputFiles('input[type=file]', 'static/prelude.mp3');
@@ -80,6 +88,10 @@ try {
 		const { size: bytes } = await stat('build/piano/SalamanderGrandPiano.sf2');
 		assert(bytes >= 10_000_000 && bytes <= 20_000_000);
 		await loader.waitFor({ state: 'hidden' });
+		await page.getByRole('combobox', { name: 'Langue' }).selectOption('en');
+		await page.getByRole('heading', { name: 'MIDI player' }).waitFor();
+		await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+		await page.getByRole('heading', { name: 'Lecteur MIDI' }).waitFor();
 		const mixButton = page.getByRole('button', { name: 'Mix', exact: true });
 		const mix = page.getByRole('slider', { name: /Fondu/ });
 		await mixButton.hover();
@@ -282,7 +294,7 @@ try {
 		});
 		await page.getByText('autre.mp3', { exact: true }).waitFor();
 		assert(await page.getByRole('button', { name: 'Convertir en MIDI' }).isVisible());
-		assert(!(await link.isVisible()));
+		await link.waitFor({ state: 'hidden' });
 		assert(!(await engine.isVisible()));
 		assert.deepEqual(unexpected, []);
 		console.log('Conversion locale vérifiée sur le prélude,', notes.length, 'notes.');

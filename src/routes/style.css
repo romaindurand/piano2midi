@@ -24,7 +24,6 @@ body {
 button,
 .primary,
 .secondary,
-.privacy,
 .brand,
 .bar,
 .model,
@@ -89,27 +88,19 @@ header {
 	margin-right: 10px;
 }
 .brand span,
-.privacy svg,
+footer svg,
 .active svg,
 h2 svg,
 em {
 	color: var(--lime);
 	font-style: normal;
 }
-.privacy,
 .help {
 	font-size: 13px;
 	font-weight: 600;
 	gap: 8px;
 	color: #c3c6cb;
-}
-.privacy {
-	margin-left: auto;
-	border-right: 1px solid #35373b;
-	padding-right: 24px;
-}
-.help {
-	margin-left: 24px;
+	margin-left: 20px;
 	min-height: 44px;
 }
 main {
@@ -481,14 +472,8 @@ dialog p {
 	.bar {
 		padding: 0 17px;
 	}
-	.privacy {
-		font-size: 11px;
-		gap: 5px;
-		border: none;
-		padding: 0;
-	}
 	.help {
-		margin-left: 14px;
+		margin-left: 10px;
 		font-size: 0;
 		gap: 0;
 	}
@@ -609,16 +594,17 @@ dialog p {
 	color: var(--lime);
 }
 @media (max-width: 680px) {
-	.bar:has(.reader-link) .privacy {
-		display: none;
-	}
 	.reader-link {
-		margin-left: auto;
+		margin-left: 20px;
 		font-size: 13px;
 		gap: 6px;
 	}
 }
-@media (max-width: 365px) {
+@media (max-width: 410px) {
+	.reader-link {
+		margin-left: 12px;
+		font-size: 12px;
+	}
 	.reader-link svg {
 		display: none;
 	}

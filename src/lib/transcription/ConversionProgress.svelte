@@ -70,7 +70,7 @@
 		<span class="unit">%</span>
 	</span>
 </h2>
-<progress {@attach animate} max="100" {value} aria-label="Progression de la conversion"></progress>
+<progress {@attach animate} max="100" {value} aria-label={label}></progress>
 
 <style>
 	h2 {

@@ -17,7 +17,9 @@ const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol�
 const color = (points: Divider, pitch: number, time: number) =>
 	isLeft(points, pitch, time) ? '#60decf' : '#bcf879';
 const visibleSeconds = 5;
-export const noteName = (pitch: number) => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
+export const noteName = (pitch: number, french = true) =>
+	(french ? names : ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'])[pitch % 12] +
+	(Math.floor(pitch / 12) - 1);
 export type Roll = ReturnType<typeof createRoll>;
 export type Point = { x: number; y: number };
 

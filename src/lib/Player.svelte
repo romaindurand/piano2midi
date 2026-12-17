@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { useI18n } from '#lib/i18n.js';
+	const { t } = useI18n();
 	import { Pause, Play } from '@lucide/svelte';
 	import { time } from './audio';
 
@@ -48,7 +50,7 @@
 	bind:currentTime={position}
 	onended={() => (position = 0)}
 ></audio>
-<button class="play" aria-label={paused ? 'Écouter ' + name : 'Pause'} onclick={toggle}>
+<button class="play" aria-label={paused ? t('Écouter ') + name : 'Pause'} onclick={toggle}>
 	{#if paused}<Play size={16} fill="currentColor" />{:else}<Pause
 			size={15}
 			fill="currentColor"
@@ -56,7 +58,9 @@
 </button>
 <div class="name">
 	<strong title={name}>{name}</strong>
-	<span>{error ? 'Lecture impossible' : example ? 'Exemple audio' : 'Audio original'}</span>
+	<span>
+		{error ? t('Lecture impossible') : example ? t('Exemple audio') : t('Audio original')}
+	</span>
 </div>
 <div class="wave">
 	{#each waveform as height, i (i)}
@@ -69,7 +73,7 @@
 		max={duration}
 		step="0.01"
 		value={position}
-		aria-label="Position de lecture"
+		aria-label={t('Position de lecture')}
 		oninput={(e) => (position = e.currentTarget.valueAsNumber)}
 	/>
 </div>
