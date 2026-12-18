@@ -76,7 +76,7 @@ export class Drafts {
 
 	// Duplicated tabs can inherit the same sessionStorage. Fork a stale
 	// revision inside the transaction instead of overwriting newer edits.
-	async save(draft: Draft, file?: File) {
+	async save(draft: Draft, file?: File, replaceAudio = false) {
 		const db = await this.db();
 		const tx = db.transaction(['drafts', 'audio'], 'readwrite');
 		const store = tx.objectStore('drafts');
@@ -84,7 +84,9 @@ export class Drafts {
 		const id = current && current.updated !== draft.updated ? newId() : draft.id;
 		const updated = Math.max(Date.now(), draft.updated + 1);
 		await Promise.all([
-			file && (!current?.audio || current.id !== id) && tx.objectStore('audio').put(file, id),
+			file &&
+				(replaceAudio || !current?.audio || current.id !== id) &&
+				tx.objectStore('audio').put(file, id),
 			store.put({ ...draft, id, updated }),
 			tx.done
 		]);

@@ -136,7 +136,6 @@ export class Session {
 	}
 
 	start(name: string, recording?: Recording, result?: Result) {
-		// Editing the demo after interrupting a conversion must keep the audio recoverable.
 		this.flush();
 		this.reset();
 		this.recording = recording;
@@ -152,6 +151,13 @@ export class Session {
 		this.warn = !result;
 		this.remember();
 		this.save();
+	}
+
+	attachRecording(recording: Recording) {
+		if (!this.current) return;
+		this.recording = recording;
+		this.current.audio = true;
+		this.save(true);
 	}
 
 	complete(result: Result) {
@@ -186,7 +192,7 @@ export class Session {
 		this.save();
 	}
 
-	private save() {
+	private save(replaceAudio = false) {
 		clearTimeout(this.timer);
 		const draft = this.current;
 		if (!draft) return;
@@ -195,11 +201,16 @@ export class Session {
 			this.pending = undefined;
 		}
 		const file = this.recording?.file;
-		const snapshot = { result: draft.result, edited: this.edited, downloaded: !this.warn };
+		const snapshot = {
+			audio: draft.audio,
+			result: draft.result,
+			edited: this.edited,
+			downloaded: !this.warn
+		};
 		this.saving = true;
 		const write = this.queue
 			.then(async () => {
-				const revision = await this.store.save({ ...draft, ...snapshot }, file);
+				const revision = await this.store.save({ ...draft, ...snapshot }, file, replaceAudio);
 				Object.assign(draft, revision);
 				if (this.current === draft) this.remember();
 			})

@@ -14,6 +14,10 @@ La récupération dépend de l’espace disponible et des données du site conse
 
 Ouvrez **Lecteur MIDI** dans l’en-tête ou rendez-vous sur `/player`. L’exemple démarre avec le bouton de lecture. Pour jouer votre propre morceau, ouvrez ou déposez un fichier `.mid` ou `.midi` de type 0 ou 1. Le lecteur regroupe les pistes, suit les changements de tempo et interprète tous les instruments au piano. Les notes turquoise correspondent à la main gauche et les vertes à la main droite.
 
+Pour comparer un MIDI à un enregistrement, cliquez sur **Ouvrir MIDI ou audio** ou déposez l’audio sur la page (100 Mo et 10 minutes maximum). L’enregistrement devient la piste **Original**. Vous pouvez la remplacer sans perdre les corrections MIDI ni l’historique d’annulation. Les deux pistes commencent ensemble et la lecture dure jusqu’à la fin de la plus longue.
+
+Si vous ouvrez l’audio en premier, le lecteur affiche une partition vide. Vous pouvez ensuite ouvrir le MIDI correspondant ou ajouter des notes en mode **Édition**. Pour transcrire automatiquement l’audio, utilisez le **Convertisseur**.
+
 À l’ouverture, le lecteur charge les 18,93 Mo de Salamander Grand Piano. Le lecteur affiche la progression du téléchargement. En cas d’échec, cliquez sur **Réessayer**. Vous pouvez ensuite changer de MIDI sans recharger le piano.
 
 Après une conversion, choisissez **Ouvrir dans le lecteur**. Cliquez sur **Mix** pour alterner entre le MIDI seul et l’original seul. À 50/50, le premier clic isole le MIDI. Survolez **Mix** ou touchez ce bouton sur écran tactile pour régler le fondu vertical ou choisir directement **Original** ou **MIDI**. Le volume général apparaît de la même façon sur l’icône du haut-parleur. Les deux sources partagent la même horloge Web Audio. Utilisez les flèches gauche et droite pour reculer ou avancer de cinq secondes hors des curseurs.
@@ -54,7 +58,7 @@ Les nouveaux appuis agissent sur tous les canaux de notes. Les appuis superposé
 
 ### Spectrogramme de l’original
 
-Après une conversion, ouvrez le lecteur et activez **Spectrogramme** (icône d’onde sonore). Il reste visible quand vous entrez en mode **Édition** ou en sortez. Le temps monte depuis le clavier et chaque fréquence est alignée sur sa touche, avec le la4 à 440 Hz. Les zones claires indiquent les fréquences les plus fortes. Les notes MIDI deviennent translucides.
+Lorsqu’un enregistrement est chargé, activez **Spectrogramme** (icône d’onde sonore). Il reste visible quand vous entrez en mode **Édition** ou en sortez. Le temps monte depuis le clavier et chaque fréquence est alignée sur sa touche, avec le la4 à 440 Hz. Les zones claires indiquent les fréquences les plus fortes. Les notes MIDI deviennent translucides.
 
 La grille glisse vers la gauche pendant le calcul. Dès que la grille est sortie et que la portion visible de l’audio est prête, les sons apparaissent des plus forts aux plus faibles en 1,5 seconde. À la désactivation, les sons les plus forts disparaissent en dernier, puis la grille revient.
 

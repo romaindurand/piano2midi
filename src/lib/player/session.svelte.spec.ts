@@ -4,6 +4,38 @@ import { MidiEditor } from './editor';
 import { example } from './example';
 import { Session } from './session.svelte';
 
+it('keeps unsaved MIDI edits and restores the latest original recording', async () => {
+	const audio = await (await fetch('/prelude.mp3')).blob();
+	const recording = (name: string) => ({
+		file: new File([audio], name, { type: 'audio/mpeg' }),
+		samples: new Float32Array()
+	});
+	const session = new Session();
+	const editor = new MidiEditor(example());
+	const snapshot = () => ({
+		midi: editor.exportMidi(),
+		notes: editor.score.notes.length,
+		pedals: editor.score.pedals.length
+	});
+	session.start('study', undefined, snapshot());
+	const id = session.draft?.id;
+	editor.change(editor.score.notes[0], null);
+	session.change(editor, snapshot);
+	session.attachRecording(recording('first.mp3'));
+	session.attachRecording(recording('second.mp3'));
+	expect(session.editor).toBe(editor);
+	expect(editor.status.undo).toBe(true);
+	await vi.waitFor(() => expect(session.saving).toBe(false));
+	const restored = new Session();
+	await restored.init();
+	expect(restored.draft?.id).toBe(id);
+	expect(restored.recording?.file.name).toBe('second.mp3');
+	expect(restored.draft?.result).toEqual(snapshot());
+	expect(restored.warn).toBe(true);
+	expect(restored.edited).toBe(true);
+	restored.clear();
+});
+
 it('restores edited MIDI, keeps download state separate and flushes before navigation', async () => {
 	const session = new Session();
 	await session.init();

@@ -27,7 +27,7 @@
 	} from '@lucide/svelte';
 	import LanguageSelect from '#lib/LanguageSelect.svelte';
 	import logo from '#lib/assets/favicon.svg';
-	import { time, sampleRate } from '#lib/audio.js';
+	import { decodeAudio, time, sampleRate } from '#lib/audio.js';
 	import { getSession, type Recording } from '#lib/player/session.svelte.js';
 	import { createSpectrogram, type Spectrogram } from '#lib/player/spectrogram.js';
 	import Mixer from '#lib/player/Mixer.svelte';
@@ -41,25 +41,32 @@
 	import { loadPiano, type Piano as PianoBank } from '#lib/player/piano.js';
 	import { attachScrubber } from '#lib/player/scrub.js';
 	import { createRoll, noteName, type Editable } from '#lib/player/roll.js';
+	import { encodeMidi } from '#lib/transcription/midi.js';
 	import { example } from '#lib/player/example.js';
 
 	type Song = { name: string; score: Score; original?: Recording; demo?: boolean };
 	const session = getSession();
 	function initialSong(): Song {
 		const draft = session.draft;
-		if (!draft?.result) return { name: 'Éclats d’aube', score: example(), demo: true };
-		const score = session.editor?.score ?? readScore(draft.result.midi, true);
-		const original = session.recording;
-		if (original) score.duration = Math.max(score.duration, original.samples.length / sampleRate);
-		return { name: draft.name, score, original };
+		if (!draft) return { name: 'Éclats d’aube', score: example(), demo: true };
+		const score = session.editor?.score ?? readScore(draft.result?.midi ?? encodeMidi([]), true);
+		return { name: draft.name, score, original: session.recording };
 	}
 
 	let song = $state.raw(initialSong());
+	let editor = untrack(() => session.editor ?? new MidiEditor(song.score));
+	let status = $state.raw(editor.status);
+	const duration = $derived(
+		Math.max(status.duration, (song.original?.samples.length ?? 0) / sampleRate)
+	);
+	const canDownload = $derived(
+		!song.original || status.count > 0 || status.hasPedals || session.edited
+	);
 	const view = session.view;
 	let position = $state(
 		Math.min(
 			view?.position ?? 0,
-			untrack(() => song.score.duration)
+			untrack(() => duration)
 		)
 	);
 	let playing = $state(false);
@@ -83,8 +90,6 @@
 	let spectrogram: Spectrogram | undefined;
 	let showingSpectrum = $state(false);
 	let splitting = $state(false);
-	let editor = untrack(() => session.editor ?? new MidiEditor(song.score));
-	let status = $state.raw(editor.status);
 	let selection = $state.raw<Selection>();
 	let velocity = $state(0);
 	let canStretch = $state(true);
@@ -97,6 +102,7 @@
 	const rate = $derived(speed / 100);
 
 	let dropping = $state(false);
+	let decoding = $state(false);
 	let input: HTMLInputElement;
 	let playback: Playback | undefined;
 	let bank = $state.raw<PianoBank>();
@@ -205,7 +211,7 @@
 		canStretch = true;
 	}
 	function rememberView() {
-		if (session.draft?.result && (!song.demo || session.editor === editor))
+		if (session.draft && (!song.demo || session.editor === editor))
 			session.rememberView({ position, zoom, speed, volume, mix });
 	}
 
@@ -219,7 +225,7 @@
 	function animate() {
 		if (!playing || !playback || scrubbing) return;
 		showPosition(playback.position, playback.rate);
-		if (position >= song.score.duration) {
+		if (position >= duration) {
 			if (!repeat) {
 				playback.stop();
 				playing = false;
@@ -232,7 +238,8 @@
 	}
 
 	function levels() {
-		playback?.setMix(song.original ? mix / 100 : 1, volume / 100);
+		const midi = !song.original ? 1 : status.count ? mix / 100 : 0;
+		playback?.setMix(midi, volume / 100);
 	}
 
 	// Keep the decoded samples when switching MIDI files. Only a user
@@ -302,7 +309,7 @@
 			}
 			levels();
 			playing = true;
-			seek(position >= song.score.duration ? 0 : position);
+			seek(position >= duration ? 0 : position);
 		} catch {
 			if (id !== loadId) return;
 			dispose();
@@ -311,7 +318,7 @@
 	}
 
 	function showPosition(seconds: number, rate: number) {
-		position = Math.max(0, Math.min(seconds, song.score.duration));
+		position = Math.max(0, Math.min(seconds, duration));
 		roll?.draw(position, rate);
 	}
 
@@ -325,7 +332,7 @@
 			if (playing) playback?.stop();
 		}
 		showPosition(position + pixels / roll.pixelsPerSecond, rate);
-		return position > 0 && position < song.score.duration;
+		return position > 0 && position < duration;
 	}
 
 	function seek(seconds: number) {
@@ -403,13 +410,16 @@
 	}
 
 	function refresh() {
+		const hadNotes = status.count > 0;
 		status = editor.status;
 		if (status.dirty && !session.draft?.result) {
-			session.start(t(song.name), undefined, snapshot());
+			if (song.original) session.complete(snapshot());
+			else session.start(t(song.name), undefined, snapshot());
 		}
 		if (session.draft?.result) session.change(editor, snapshot);
+		if (hadNotes !== status.count > 0) levels();
 		roll?.edit(editing && !splitting, selection?.note);
-		if (playing || scrubbing || position > status.duration) seek(position);
+		if (playing || scrubbing || position > duration) seek(position);
 	}
 	function change(note: Editable, next: Editable | null) {
 		if ('pitch' in note) {
@@ -452,32 +462,62 @@
 		}
 	}
 
+	function replaceSong(next: Song) {
+		dispose();
+		clearSpectrogram();
+		selection = undefined;
+		editing = splitting = false;
+		position = 0;
+		mix = 50;
+		song = next;
+		editor = new MidiEditor(next.score);
+		status = editor.status;
+	}
+
 	async function open(file: File) {
 		const id = ++loadId;
+		const midi = /\.midi?$/i.test(file.name) || /^audio\/(x-)?midi$/i.test(file.type);
+		const name = file.name.replace(/\.[^.]*$/, '');
+		error = '';
+		decoding = !midi;
 		try {
+			if (!midi) {
+				const original = { file, samples: await decodeAudio(file) };
+				if (id !== loadId) return;
+				if (!session.draft?.result) {
+					session.start(name, original);
+					replaceSong(initialSong());
+					return;
+				}
+
+				// Keep the editor and its undo history. Playback owns the old decoded audio.
+				dispose();
+				clearSpectrogram();
+				selection = undefined;
+				session.attachRecording(original);
+				song = { name: session.draft.name, score: editor.score, original };
+				position = Math.min(position, duration);
+				return;
+			}
+
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			if (id !== loadId) return;
 			const score = readScore(bytes);
-			if (session.draft && !confirm(t('Supprimer le brouillon actuel de cet appareil ?'))) return;
-			const name = file.name.replace(/\.midi?$/i, '');
+			const original = session.draft?.result ? undefined : song.original;
+			if (session.draft?.result && !confirm(t('Supprimer le brouillon actuel de cet appareil ?')))
+				return;
 			if (session.draft) session.clear();
-			session.start(name, undefined, {
+			session.start(name, original, {
 				midi: bytes,
 				notes: score.notes.length,
 				pedals: score.pedals.length
 			});
-			dispose();
-			position = 0;
-			error = '';
-			selection = undefined;
-			editing = false;
-			clearSpectrogram();
-			splitting = false;
-			editor = new MidiEditor(score);
-			status = editor.status;
-			song = { name, score };
+			replaceSong({ name, score, original });
 		} catch (reason) {
-			error = reason instanceof Error ? reason.message : 'Impossible de lire ce fichier MIDI.';
+			if (id === loadId)
+				error = reason instanceof Error ? reason.message : 'Impossible de lire ce fichier.';
+		} finally {
+			if (id === loadId) decoding = false;
 		}
 	}
 
@@ -566,11 +606,11 @@
 			</div>
 		</div>
 		<div class="file-actions">
-			{#if !fullscreen}{@render downloadButton()}{/if}
+			{#if !fullscreen && canDownload}{@render downloadButton()}{/if}
 			<input
 				hidden
 				type="file"
-				accept=".mid,.midi,audio/midi,audio/x-midi"
+				accept=".mid,.midi,audio/midi,audio/x-midi,audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.webm"
 				{@attach (node: HTMLInputElement) => {
 					input = node;
 				}}
@@ -581,7 +621,11 @@
 				}}
 			/>
 			<button class="secondary open" onclick={() => input.click()}>
-				<FolderOpen size={18} />{t('Ouvrir un MIDI')}
+				{#if decoding}
+					<span class="spinner"><LoaderCircle size={18} /></span>{t('Décodage audio…')}
+				{:else}
+					<FolderOpen size={18} />{t('Ouvrir MIDI ou audio')}
+				{/if}
 			</button>
 		</div>
 	</div>
@@ -627,7 +671,7 @@
 			>
 				<Repeat size={19} />
 			</button>
-			<div class="clock">{time(position)} <span>/</span> {time(status.duration)}</div>
+			<div class="clock">{time(position)} <span>/</span> {time(duration)}</div>
 			<div class="adjustments">
 				<PercentControl label="Vitesse" value={speed} disabled={!canStretch} onchange={setSpeed} />
 				<PercentControl label="Zoom" value={zoom} onchange={setZoom} />
@@ -713,8 +757,8 @@
 						</button>
 					</div>
 				{/if}
-				<Mixer original={!!song.original} {volume} {mix} {setVolume} {setMix} />
-				{#if fullscreen}{@render downloadButton()}{/if}
+				<Mixer original={!!song.original && status.count > 0} {volume} {mix} {setVolume} {setMix} />
+				{#if fullscreen && canDownload}{@render downloadButton()}{/if}
 			</div>
 			<button
 				class="fullscreen"
@@ -730,10 +774,10 @@
 			inert={!bank}
 			type="range"
 			min="0"
-			max={status.duration}
+			max={duration}
 			value={position}
 			step="0.01"
-			style:--amount={(position / status.duration) * 100 + '%'}
+			style:--amount={(position / duration) * 100 + '%'}
 			aria-label={t('Position de lecture')}
 			aria-valuetext={time(position)}
 			oninput={(event) => seek(event.currentTarget.valueAsNumber)}
@@ -839,11 +883,11 @@
 						: t('Spectrogramme de l’enregistrement original')
 					: editing
 						? t('Double-cliquez pour ajouter une note · Tirez une extrémité pour ajuster sa durée')
-						: t('Glissez un fichier .mid ou .midi sur la page')}
+						: t('Glissez un fichier MIDI ou audio sur la page')}
 		</span>
 	</div>
 	{#if dropping}<div class="drop" role="status">
-			<Piano size={32} />{t('Déposez un fichier MIDI')}
+			<Piano size={32} />{t('Déposez un fichier MIDI ou audio')}
 		</div>{/if}
 </main>
 
